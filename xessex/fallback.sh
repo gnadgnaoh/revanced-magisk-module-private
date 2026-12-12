@@ -32,7 +32,7 @@ patch_apk() {
 	tailpid=$!
 	# Stopped at the first failed patch: the next lower version is tried at once.
 	while kill -0 "$pid" 2>/dev/null; do
-		if grep -qE '^SEVERE|Applying 0 patches' "$out"; then
+		if grep -qE '^SEVERE|^ERROR: Failed|Applying 0 patches' "$out"; then
 			_xs_kill_tree "$pid"
 			break
 		fi
@@ -41,8 +41,8 @@ patch_apk() {
 	wait "$pid"
 	rc=$?
 	wait "$tailpid" 2>/dev/null || :
-	if grep -qE '^SEVERE|Applying 0 patches' "$out"; then
-		epr "Patching stopped: $(grep -m1 -E '^SEVERE|Applying 0 patches' "$out")"
+	if grep -qE '^SEVERE|^ERROR: Failed|Applying 0 patches' "$out"; then
+		epr "Patching stopped: $(grep -m1 -E '^SEVERE|^ERROR: Failed|Applying 0 patches' "$out")"
 		rm -f "$2"
 		rc=1
 	fi

@@ -145,9 +145,12 @@ jobs:
 
       # APKMirror is only used for lower versions (xessex/fallback.sh). FlareSolverr keeps one browser,
       # warmed up here: the first challenge of a new browser takes the longest.
+      # Not needed when Google Play works, so a failure here does not stop the build.
       - name: Start FlareSolverr
         if: ${{ env.APK_SOURCE != 'googleplay' }}
+        continue-on-error: true
         run: |
+          for i in 1 2 3; do docker pull -q ghcr.io/flaresolverr/flaresolverr:latest && break; sleep 10; done
           docker run -d --name flaresolverr -p 8191:8191 ghcr.io/flaresolverr/flaresolverr:latest
           for i in $(seq 1 30); do
             curl -s http://localhost:8191/ > /dev/null 2>&1 && break

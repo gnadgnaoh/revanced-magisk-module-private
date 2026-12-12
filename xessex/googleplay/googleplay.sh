@@ -23,7 +23,11 @@ _gp_fetch() {
 	for attempt in 1 2 3; do
 		if out=$("${GP_PYTHON:-python3}" "${CWD:-$(pwd)}/xessex/googleplay/ggplay_dl.py" "${args[@]}" 2>"$log"); then
 			grep '^{' <<<"$out" | tail -1 >"$json"
-			[ "$(jq -r '.success // false' "$json")" = true ] && return 0
+			if [ "$(jq -r '.success // false' "$json")" = true ]; then
+				# The parts Google Play delivered for the device profile.
+				grep -E 'versionCode=|Split APK|Downloaded (base|split|config)|Downloading split' "$log" | sed 's/^/  /' >&2 || :
+				return 0
+			fi
 		fi
 		wpr "Google Play attempt $attempt/3 failed for $pkg${code:+ ($code)}:"
 		tail -5 "$log" >&2
