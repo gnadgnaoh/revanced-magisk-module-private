@@ -17,7 +17,7 @@ Everything of Xessex is in `xessex/`. All other files are the files of
   is asked only when Cloudflare asks again; downloads are checked to be archives and retried with a
   new challenge. CloudflareBypassForScraping was dropped: every download with its cookies was blocked.
 - `googleplay/` – Google Play downloads (`ggplay_dl.py` from FiorenMas, rewritten from Aurora Store,
-  anonymous Aurora dispenser accounts, device profile of a Pixel 9a arm64), through Cloudflare WARP
+  anonymous Aurora dispenser accounts, device profile of a Pixel 9a arm64, at 560 dpi), through Cloudflare WARP
   (usque, started in `build.yml`), because the dispenser blocks the IPs of GitHub. Older versions are
   downloaded by version code (`--version-code`), as Aurora Store does. The Google signature is checked.
 - `fallback.sh` – `version = "latest"`, for every app: the version Google Play serves, patched with

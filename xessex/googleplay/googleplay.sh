@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Google Play download source, with xessex/googleplay/ggplay_dl.py (from FiorenMas, rewritten from
-# Aurora Store: anonymous accounts of the Aurora dispenser, device profile of a Pixel 9a arm64).
+# Aurora Store: anonymous accounts of the Aurora dispenser, device profile of a Pixel 9a arm64, at 560 dpi).
 # In the config: googleplay-dlurl = "<package name>". It comes before the other sources.
 #
 # Google Play names only the version it serves now, but delivers older ones by their version code,
