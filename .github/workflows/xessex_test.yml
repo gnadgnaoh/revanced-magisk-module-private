@@ -66,3 +66,10 @@ jobs:
           path: |
             build/*
             build.md
+
+      - name: Upload stock APKs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stock-apks
+          path: temp/com.google.android.*.apk
