@@ -4,6 +4,18 @@ on:
     branches: [main]
     paths: ['xessex/**', '.github/workflows/build.yml', 'build.sh', 'utils.sh', 'cf_bypass.sh']
   workflow_dispatch:
+    inputs:
+      force:
+        description: Release even if no app or patches changed
+        type: boolean
+        default: false
+  # Every day, an hour after the patches repository: new patches or new app versions are built and released.
+  schedule:
+    - cron: "17 3 * * *"
+
+concurrency:
+  group: build-apks
+  cancel-in-progress: false
 
 jobs:
   run:
@@ -21,6 +33,28 @@ jobs:
         with:
           fetch-depth: 0
           submodules: true
+
+      # Needs the secret PATCHES_TOKEN: a token that can read gnadgnaoh/morphe-patches-private.
+      - name: Take the latest patches release
+        env:
+          GH_TOKEN: ${{ secrets.PATCHES_TOKEN }}
+          PATCHES_REPO: gnadgnaoh/morphe-patches-private
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::No PATCHES_TOKEN secret, building with the patches file of the repository."
+            exit 0
+          fi
+          name=$(gh release view --repo "$PATCHES_REPO" --json assets --jq '[.assets[].name | select(endswith(".mpp"))][0] // empty')
+          if [ -z "$name" ]; then echo "::warning::No patches release found"; exit 0; fi
+          if [ -f "xessex/$name" ]; then echo "Patches are up to date: $name"; exit 0; fi
+          echo "New patches: $name"
+          git rm -q xessex/patches-*.mpp
+          gh release download --repo "$PATCHES_REPO" --pattern "$name" --dir xessex
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add xessex
+          git commit -m "Update patches to ${name%.mpp}"
+          git push origin HEAD:main
 
       - name: Install bypass dependencies
         run: |
@@ -65,33 +99,41 @@ jobs:
           cp "${files[0]}" temp/gnadgnaoh-rv/
 
       - name: Build APKs
-        run: ./build.sh xessex/config.toml
+        run: |
+          ./build.sh xessex/config.toml 2>&1 | tee build.log
+          # Releases only hold all the apps: a release without one breaks updating it.
+          if grep -q "Building '.*' failed" build.log; then
+            echo "::error::An app failed to build"
+            exit 1
+          fi
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # A release of the private repository, which only you can see. Obtainium updates from it
       # with a GitHub token that can read this repository.
+      # A release of the private repository, which only you can see. Obtainium updates from it
+      # with a GitHub token that can read this repository. Nothing is released when no app version
+      # and no patches changed since the last release.
       - name: Release APKs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          FORCE: ${{ inputs.force }}
         run: |
           shopt -s nullglob
           apks=(build/*.apk)
           if [ ${#apks[@]} -eq 0 ]; then echo "::error::No APK was built"; exit 1; fi
+          patches=(xessex/patches-*.mpp)
+          sig=$( (printf '%s\n' "${apks[@]##*/}"; basename "${patches[0]}") | sort | sha256sum | cut -c1-16)
+          last=$(gh release view --json body --jq .body 2>/dev/null | grep -o 'build-sig:[0-9a-f]*' | cut -d: -f2 || true)
+          if [ "$sig" = "$last" ] && [ "$FORCE" != "true" ]; then
+            echo "Nothing changed since the last release."
+            exit 0
+          fi
+          { cat build.md; echo; echo "Patches: $(basename "${patches[0]}")"; echo; echo "<!-- build-sig:$sig -->"; } > notes.md
           tag="build-$(date -u +%Y%m%d)-${{ github.run_number }}"
-          gh release create "$tag" "${apks[@]}" --title "$tag" --notes-file build.md --target "${{ github.sha }}"
+          gh release create "$tag" "${apks[@]}" --title "$tag" --notes-file notes.md --target "$(git rev-parse HEAD)"
           # Keep the last 3 releases.
           gh release list --limit 100 --json tagName --jq '.[3:][].tagName' | while read -r old; do
             gh release delete "$old" --yes --cleanup-tag
           done
-
-      - name: Upload APKs
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: xessex-apks
-          retention-days: 14
-          path: |
-            build/*
-            build.md
