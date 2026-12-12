@@ -594,9 +594,14 @@ class GooglePlaySession:
                     total += len(chunk)
         return total, sha256_hash.hexdigest()
 
-    def download_apk(self, package_name, output_path):
+    def download_apk(self, package_name, output_path, wanted_version_code=None):
         self.build_session()
         version_code, offer_type = self.step5_get_app_details(package_name)
+        if wanted_version_code:
+            # An older version, as Aurora Store downloads one: Google Play still delivers it by its code.
+            print(f"[+] Downloading versionCode={wanted_version_code} instead of {version_code}", file=sys.stderr)
+            version_code = int(wanted_version_code)
+            self.version_name = ""
         download_url, download_size, expected_sha256, splits = self.step6_purchase(
             package_name, version_code, offer_type
         )
@@ -632,7 +637,7 @@ class GooglePlaySession:
                 "success": True,
                 "package": package_name,
                 "versionCode": version_code,
-                "versionName": self.version_name,
+            "versionName": self.version_name,
                 "offerType": offer_type,
                 "size": total_size,
                 "sha256": "",
@@ -669,7 +674,7 @@ class GooglePlaySession:
             "success": True,
             "package": package_name,
             "versionCode": version_code,
-                "versionName": self.version_name,
+            "versionName": self.version_name,
             "offerType": offer_type,
             "downloadUrl": download_url,
             "size": total,
@@ -686,11 +691,12 @@ def main():
     parser.add_argument("package_name", help="Android package name (e.g., com.android.chrome)")
     parser.add_argument("output_path", help="Output file path for the APK")
     parser.add_argument("--dispenser", help="Dispenser URL (default: AuroraStore dispenser)")
+    parser.add_argument("--version-code", help="Download this version code instead of the current version")
     args = parser.parse_args()
 
     try:
         session = GooglePlaySession(dispenser_url=args.dispenser)
-        session.download_apk(args.package_name, args.output_path)
+        session.download_apk(args.package_name, args.output_path, args.version_code)
     except Exception as e:
         print(f"[-] Error: {e}", file=sys.stderr)
         result = {"success": False, "error": str(e)}

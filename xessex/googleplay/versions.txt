@@ -1,0 +1,2 @@
+# Versions Google Play served, kept by the release job of build.yml: <package> <version code> <version name>.
+# xessex/fallback.sh downloads the older ones from Google Play by their code when the patches fail.

@@ -204,6 +204,8 @@ jobs:
               echo "Attempt $attempt: built $(ls build)"
               # The lines of this app for the release notes, without the footer of j-hc.
               sed '/Install \[Microg\]/,$d' build.md > "build/notes-$APP.md"
+              # The version Google Play serves, for xessex/googleplay/versions.txt.
+              [ -f temp/googleplay/seen.txt ] && cp temp/googleplay/seen.txt "build/gp-seen-$APP.txt"
               exit 0
             fi
             echo "::warning::Attempt $attempt did not build $APP, building again"
@@ -252,6 +254,21 @@ jobs:
           pattern: apk-*
           path: build
           merge-multiple: true
+
+      # The versions Google Play served are kept, so older ones can be downloaded from it later.
+      - name: Keep the Google Play versions
+        run: |
+          f=xessex/googleplay/versions.txt
+          { grep '^#' "$f"; cat "$f" build/gp-seen-*.txt 2>/dev/null | grep -v '^#' | awk 'NF == 3' | sort -u | sort -k1,1 -k3,3V; } > versions.new
+          mv versions.new "$f"
+          cat "$f"
+          if git diff --quiet -- "$f"; then echo "No new version."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$f"
+          git commit -m "Keep the versions Google Play served"
+          git pull --rebase origin main
+          git push origin HEAD:main
 
       # A release of the private repository, which only you can see. Obtainium updates from it
       # with a GitHub token that can read this repository. Nothing is released when no app version

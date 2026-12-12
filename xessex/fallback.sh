@@ -2,33 +2,53 @@
 # Version fallback, joined to utils.sh with xessex/hooks.sh (utils.sh stays the file of j-hc).
 #
 # An app with version = "latest" is built from the version Google Play serves. When the patches fail
-# on it, the next lower versions are taken from APKMirror, up to XS_MAX_VERSIONS versions in all (5).
-# APKMirror is asked only then, so a build where Google Play works does not need Cloudflare.
-# When Google Play does not work, the versions all come from APKMirror, newest first.
+# on it, the next lower versions are taken from Google Play too, by the version codes it served before
+# (xessex/googleplay/versions.txt), then from APKMirror when there is no lower one left:
+# up to XS_MAX_VERSIONS versions in all (5). APKMirror is asked only then, so a build where Google Play
+# works does not need Cloudflare. When Google Play does not work, the versions all come from APKMirror.
 # The patches are applied with -f (force), so a version the patches do not list is still patched.
 # Other version modes (auto, experimental, a version) build as j-hc does.
 #
-# Patching counts as failed when a patch fails (SEVERE) or when no patch is applied; the APK is then
-# not kept. A suffix of the version, such as -SECONDARY of YouTube on APKMirror, is left out of the
+# Patching stops at once when a patch fails (SEVERE) or when no patch is applied; the APK is then
+# not kept and the next lower version is patched. A suffix of the version, such as -SECONDARY of YouTube on APKMirror, is left out of the
 # names of the APKs and of the release notes: only the version number is kept.
 
 eval "_jhc_$(declare -f patch_apk)"
 eval "_jhc_$(declare -f build_rv)"
 
+# Stops a process and all the processes it started (the patcher runs in a subshell).
+_xs_kill_tree() {
+	local child
+	for child in $(pgrep -P "$1"); do _xs_kill_tree "$child"; done
+	kill "$1" 2>/dev/null || :
+}
+
 patch_apk() {
-	local out rc
+	local out pid tailpid rc
 	out=$(mktemp -p "$TEMP_DIR")
-	_jhc_patch_apk "$@" 2>&1 | tee "$out"
-	rc=${PIPESTATUS[0]}
-	if [ "$rc" = 0 ] && grep -qE '^SEVERE|Applying 0 patches' "$out"; then
-		epr "Patching failed: $(grep -m1 -E '^SEVERE|Applying 0 patches' "$out")"
+	_jhc_patch_apk "$@" >"$out" 2>&1 &
+	pid=$!
+	tail -n +1 -f --pid="$pid" "$out" &
+	tailpid=$!
+	# Stopped at the first failed patch: the next lower version is tried at once.
+	while kill -0 "$pid" 2>/dev/null; do
+		if grep -qE '^SEVERE|Applying 0 patches' "$out"; then
+			_xs_kill_tree "$pid"
+			break
+		fi
+		sleep 1
+	done
+	wait "$pid"
+	rc=$?
+	wait "$tailpid" 2>/dev/null || :
+	if grep -qE '^SEVERE|Applying 0 patches' "$out"; then
+		epr "Patching stopped: $(grep -m1 -E '^SEVERE|Applying 0 patches' "$out")"
 		rm -f "$2"
 		rc=1
 	fi
 	rm -f "$out"
 	return "$rc"
 }
-
 # Versions of APKMirror, newest first, one per version number; below $2 when it is given.
 _xs_apkmirror_versions() {
 	local -n _a=$1
@@ -77,18 +97,30 @@ build_rv() {
 	_xs_brand=${_xs_brand// /-}
 	local max=${XS_MAX_VERSIONS:-5} tried=() gp="" v
 
-	if [ -n "${args[googleplay_dlurl]-}" ] && isoneof googleplay "${DL_SRCS[@]}" &&
-		get_googleplay_resp "${args[googleplay_dlurl]}"; then
+	local pkg=${args[googleplay_dlurl]-} code name lowest
+	if [ -n "$pkg" ] && isoneof googleplay "${DL_SRCS[@]}" && get_googleplay_resp "$pkg"; then
 		gp=$__GP_VER__
 		pr "Building '${_xs_table}' from ${gp}, the version Google Play serves"
 		tried+=("$gp")
 		_xs_try "$gp" && return 0
-		wpr "'${_xs_table}' was not built from ${gp}, trying lower versions from APKMirror"
+		wpr "'${_xs_table}' was not built from ${gp}, trying lower versions"
+		# Older versions from Google Play, by the version codes it served before (versions.txt).
+		while read -r code name; do
+			[ -n "$code" ] || continue
+			[ ${#tried[@]} -ge "$max" ] && break
+			tried+=("$name")
+			if googleplay_use_version "$pkg" "$code" "$name"; then
+				_xs_try "$name" && return 0
+			fi
+			wpr "'${_xs_table}' was not built from ${name}, trying the next lower version"
+		done < <(googleplay_older_versions "$pkg" "$gp")
 	fi
 
-	for v in $(_xs_apkmirror_versions args "$gp"); do
+	# Then APKMirror, below the lowest version tried.
+	lowest=${tried[${#tried[@]}-1]:-}
+	for v in $(_xs_apkmirror_versions args "$lowest"); do
 		[ ${#tried[@]} -ge "$max" ] && break
-		pr "Building '${_xs_table}' from ${v}"
+		pr "Building '${_xs_table}' from ${v} (APKMirror)"
 		tried+=("$v")
 		_xs_try "$v" && return 0
 		wpr "'${_xs_table}' was not built from ${v}, trying the next lower version"
