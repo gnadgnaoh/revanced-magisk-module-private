@@ -9,15 +9,21 @@ repository for Obtainium. This file is written so any person or AI tool can main
 Everything of Xessex is in `xessex/`. All other files are the files of
 `j-hc/revanced-magisk-module`, unchanged, so they can be synced without conflicts.
 
-- `config.toml` – the apps. `version = "experimental"`: the newest version the patches support,
-  experimental ones included. `googleplay-dlurl` (package name) comes before `apkmirror_cf-dlurl`.
+- `config.toml` – the apps. YouTube and Music: `version = "latest"`, see `fallback.sh`. Google Photos
+  (De-Vanced patches): `version = "experimental"`, the newest version the patches support.
+  `googleplay-dlurl` (package name) comes before `apkmirror_cf-dlurl`.
 - `patches-*.mpp` – exactly one Xessex patches file; `check.yml` replaces it with a new release.
 - `cf_bypass.sh` – APKMirror through FlareSolverr, then CloudflareBypassForScraping. Downloads send
   the page as referer, are checked to be archives, and are retried with a new challenge.
 - `googleplay/` – Google Play downloads (`ggplay_dl.py` from FiorenMas, rewritten from Aurora Store,
-  anonymous Aurora dispenser accounts, device profile of a Pixel 9a arm64). Used when Google Play
-  serves the version that is built; otherwise APKMirror is used. The Google signature is checked.
-- `hooks.sh` – appended to `utils.sh` at build time, to load the two download sources above.
+  anonymous Aurora dispenser accounts, device profile of a Pixel 9a arm64), through Cloudflare WARP
+  (usque, started in `build.yml`), because the dispenser blocks the IPs of GitHub. Used when Google
+  Play serves the version that is built; otherwise APKMirror is used. The Google signature is checked.
+- `fallback.sh` – `version = "latest"`: the version Google Play serves (or the newest of APKMirror
+  when Google Play fails), patched with `-f`; when the patches fail on it, the next lower version from
+  APKMirror, up to 5 versions. Patching fails when a patch fails or no patch is applied.
+- `hooks.sh` – appended to `utils.sh` at build time, to load the files above. `APK_SOURCE` (`build.yml`,
+  input `source` of a manual build): `both` (default), `googleplay` or `apkmirror`.
 - `sync-upstream.sh` – takes the files of j-hc (see below). `upstream-commit` is the last synced commit.
 
 ## Workflows (`.github/workflows/`, never synced)

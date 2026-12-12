@@ -11,3 +11,5 @@ googleplay) DL_SRCS=("googleplay") ;;
 apkmirror) ;;
 *) DL_SRCS=("googleplay" "${DL_SRCS[@]}") ;;
 esac
+# version = "latest": the newest version, then lower ones when the patches fail on it.
+. "${CWD:-$(pwd)}/xessex/fallback.sh"
