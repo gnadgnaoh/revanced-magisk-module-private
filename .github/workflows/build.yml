@@ -281,7 +281,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           FORCE: ${{ inputs.force }}
+          SOURCE: ${{ inputs.source }}
         run: |
+          # A manual build from one source is a test: it is released only with force.
+          if [ -n "$SOURCE" ] && [ "$SOURCE" != default ] && [ "$FORCE" != true ]; then
+            echo "Built from '$SOURCE' only, as a test: not released."
+            exit 0
+          fi
           shopt -s nullglob
           apks=(build/*.apk)
           if [ ${#apks[@]} -eq 0 ]; then echo "::error::No APK was built"; exit 1; fi
