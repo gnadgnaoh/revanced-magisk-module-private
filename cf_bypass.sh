@@ -99,30 +99,50 @@ _cf_get() {
 	_cfb_get "$@"
 }
 
+_cf_is_archive() {
+	# APK and APKM files are ZIP archives; Cloudflare answers with an HTML page instead.
+	[ -s "$1" ] && [ "$(head -c 2 "$1")" = "PK" ]
+}
+
 cf_req() {
 	local url=$1 op=$2
 	if [ "$op" = "-" ]; then
 		local html=""
 		_cf_get "$url" || return 1
+		# The page a download link was taken from is the referer of the download.
+		printf '%s' "$url" >"$_CF_STATE_DIR/last_page"
 		printf '%s' "$html"
 		return 0
 	fi
 	if [ -f "$op" ]; then return 0; fi
-	_cf_load_session
-	local cookie_args=()
-	[ -n "$FS_COOKIES" ] && cookie_args=(--header "Cookie: $FS_COOKIES")
-	local dlp
+	local referer="" dlp attempt
+	[ -f "$_CF_STATE_DIR/last_page" ] && referer=$(cat "$_CF_STATE_DIR/last_page")
 	dlp="$(dirname "$op")/tmp.$(basename "$op")"
-	if ! wget -nv -O "$dlp" \
-		--header="User-Agent: $user_agent" \
-		"${cookie_args[@]}" \
-		--timeout=120 \
-		"$url"; then
+	for attempt in 1 2 3; do
+		_cf_load_session
+		local args=(--header="User-Agent: $user_agent" --header="Accept: */*")
+		[ -n "$FS_COOKIES" ] && args+=(--header "Cookie: $FS_COOKIES")
+		[ -n "$referer" ] && args+=(--referer="$referer")
 		rm -f "$dlp"
-		epr "cf_req download failed: $url"
-		return 1
-	fi
-	mv -f "$dlp" "$op"
+		if wget -nv -O "$dlp" "${args[@]}" --timeout=120 "$url" && _cf_is_archive "$dlp"; then
+			mv -f "$dlp" "$op"
+			return 0
+		fi
+		rm -f "$dlp"
+		[ "$attempt" = 3 ] && break
+		wpr "Download attempt $attempt/3 failed or was blocked by Cloudflare, solving the page again: $url"
+		# A new challenge gives new cookies, and the page a new download link.
+		if [ -n "$referer" ]; then
+			local html="" fresh
+			if _cf_get "$referer"; then
+				fresh=$($HTMLQ --base https://www.apkmirror.com --attribute href "span > a[rel = nofollow]" <<<"$html" | head -1)
+				[ -n "$fresh" ] && url=$fresh
+			fi
+		fi
+		sleep 5
+	done
+	epr "cf_req download failed: $url"
+	return 1
 }
 
 _cf_with_req() {
