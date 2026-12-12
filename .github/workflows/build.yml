@@ -58,9 +58,14 @@ jobs:
           sudo apt-get update -y
           sudo apt-get install -y jq curl wget unzip
 
-      # Downloads from Google Play, see xessex/googleplay/googleplay.sh.
+      # Downloads from Google Play, see xessex/googleplay/googleplay.sh. In a virtual environment:
+      # the protobuf of the system is too old, and pip leaves it in place.
       - name: Install Google Play downloader
-        run: pip install --quiet -r xessex/googleplay/requirements.txt
+        run: |
+          python3 -m venv "$RUNNER_TEMP/googleplay"
+          "$RUNNER_TEMP/googleplay/bin/pip" install --quiet -r xessex/googleplay/requirements.txt
+          "$RUNNER_TEMP/googleplay/bin/python" -c "import google.protobuf, requests; print('protobuf', google.protobuf.__version__)"
+          echo "GP_PYTHON=$RUNNER_TEMP/googleplay/bin/python" >> "$GITHUB_ENV"
 
       - name: Start FlareSolverr
         run: |

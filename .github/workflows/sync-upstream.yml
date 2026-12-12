@@ -1,0 +1,49 @@
+name: Sync j-hc upstream
+
+# Every day: compare the files of j-hc/revanced-magisk-module with the ones here
+# (xessex/sync-upstream.sh, which never touches .github/, xessex/ or the keystores).
+# Only when j-hc changed is build.yml called; it commits the files only when all apps were built.
+on:
+  schedule:
+    - cron: "47 4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.upstream.outputs.changed }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Compare with j-hc
+        id: upstream
+        run: |
+          xessex/sync-upstream.sh
+          if git diff --cached --quiet; then
+            echo "j-hc has no changes, nothing to build."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "j-hc changed:"; git diff --cached --stat
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build
+    needs: check
+    if: ${{ needs.check.outputs.changed == 'true' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
+    with:
+      sync: true

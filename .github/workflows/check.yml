@@ -1,8 +1,8 @@
 name: Check new patches
 
-# Every day, an hour after the patches repository: look for a new Xessex patches release,
-# a new De-Vanced release for Google Photos, and changes of j-hc/revanced-magisk-module.
-# Only then is build.yml called; it commits the files of j-hc only when the build passed.
+# Every day, an hour after the patches repository: look for a new Xessex patches release
+# and a new De-Vanced release for Google Photos. Only then is build.yml called.
+# Changes of j-hc are taken by sync-upstream.yml, so a broken upstream never holds new patches back.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -19,8 +19,7 @@ jobs:
     permissions:
       contents: write
     outputs:
-      changed: ${{ steps.check.outputs.changed == 'true' || steps.upstream.outputs.changed == 'true' }}
-      sync: ${{ steps.upstream.outputs.changed }}
+      changed: ${{ steps.check.outputs.changed }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -73,19 +72,6 @@ jobs:
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
           [ "$changed" = true ] || echo "Nothing new, nothing to build."
 
-      # After the patches commit, so that commit does not take these files.
-      - name: Compare with j-hc upstream
-        id: upstream
-        run: |
-          xessex/sync-upstream.sh
-          if git diff --cached --quiet; then
-            echo "j-hc has no changes."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "j-hc changed:"; git diff --cached --stat
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
   build:
     name: Build
     needs: check
@@ -94,5 +80,3 @@ jobs:
       contents: write
     uses: ./.github/workflows/build.yml
     secrets: inherit
-    with:
-      sync: ${{ needs.check.outputs.sync == 'true' }}

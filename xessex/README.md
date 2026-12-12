@@ -23,8 +23,11 @@ Everything of Xessex is in `xessex/`. All other files are the files of
 ## Workflows (`.github/workflows/`, never synced)
 
 - `check.yml` – daily 03:17 UTC, or manually. Looks for a new `.mpp` release of the patches
-  repository (needs the secret `PATCHES_TOKEN`, Contents: Read on it), a new De-Vanced release,
-  and changes of j-hc. Calls `build.yml` only when anything is new.
+  repository (needs the secret `PATCHES_TOKEN`, Contents: Read on it) and a new De-Vanced release.
+  Calls `build.yml` only when anything is new.
+- `sync-upstream.yml` – daily 04:47 UTC, or manually. Compares with j-hc and calls `build.yml`
+  with `sync` only when j-hc changed. Separate from `check.yml`, so a broken upstream never holds
+  new patches back.
 - `build.yml` – takes j-hc first when asked (`sync`), builds, retries up to 3 times when an app is
   missing, commits the j-hc files only when all apps were built, and releases when an app version
   or the patches changed. A release always holds all apps; the last 3 are kept.

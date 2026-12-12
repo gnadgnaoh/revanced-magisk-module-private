@@ -15,7 +15,7 @@ get_googleplay_resp() {
 	if [ ! -s "$json" ] || [ ! -s "$zip" ]; then
 		pr "Downloading '$1' from Google Play"
 		for attempt in 1 2 3; do
-			if out=$(python3 "${CWD:-$(pwd)}/xessex/googleplay/ggplay_dl.py" "$1" "$zip" 2>"$log"); then
+			if out=$("${GP_PYTHON:-python3}" "${CWD:-$(pwd)}/xessex/googleplay/ggplay_dl.py" "$1" "$zip" 2>"$log"); then
 				grep '^{' <<<"$out" | tail -1 >"$json"
 				break
 			fi
