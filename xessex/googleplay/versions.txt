@@ -1,2 +1,5 @@
 # Versions Google Play served, kept by the release job of build.yml: <package> <version code> <version name>.
 # xessex/fallback.sh downloads the older ones from Google Play by their code when the patches fail.
+com.google.android.apps.photos 52801743 8.3.0.1035852144
+com.google.android.apps.youtube.music 94953240 9.49.53
+com.google.android.youtube 1561319615 21.49.128-SECONDARY
