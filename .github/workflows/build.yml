@@ -13,6 +13,11 @@ on:
         description: Take the files of j-hc/revanced-magisk-module first
         type: boolean
         default: false
+      source:
+        description: Where the APKs are downloaded from
+        type: choice
+        options: [default, googleplay, apkmirror, both]
+        default: default
   # Called by check.yml when new patches were released or j-hc changed.
   workflow_call:
     inputs:
@@ -31,8 +36,9 @@ jobs:
   run:
     runs-on: ubuntu-latest
     env:
-      # Temporary: Google Play only, no APKMirror fallback, until the Google Play download works.
-      GOOGLEPLAY_ONLY: "true"
+      # googleplay: Google Play only. apkmirror: APKMirror only. both: Google Play, then APKMirror.
+      # Temporary default: Google Play only, until the Google Play download works.
+      APK_SOURCE: ${{ (inputs.source != '' && inputs.source != 'default') && inputs.source || 'googleplay' }}
     permissions:
       contents: write
     steps:
