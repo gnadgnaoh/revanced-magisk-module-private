@@ -292,7 +292,13 @@ jobs:
           fi
           { cat build/notes-*.md; echo; echo "Patches: $(basename "${patches[0]}")"; echo "Google Photos patches: De-Vanced $devanced"; echo; echo "<!-- build-sig:$sig -->"; echo "<!-- devanced:$devanced -->"; } > notes.md
           tag="build-$(date -u +%Y%m%d%H%M)"
-          gh release create "$tag" "${apks[@]}" --title "$tag" --notes-file notes.md --target "$(git rev-parse HEAD)"
+          # Creating a release was refused once in a while (HTTP 403), and worked again a little later.
+          for attempt in 1 2 3 4; do
+            gh release create "$tag" "${apks[@]}" --title "$tag" --notes-file notes.md --target "$(git rev-parse HEAD)" && break
+            [ "$attempt" = 4 ] && exit 1
+            echo "::warning::Creating the release failed, trying again"
+            sleep 30
+          done
           # Keep the last 3 releases.
           gh release list --limit 100 --json tagName --jq '.[3:][].tagName' | while read -r old; do
             gh release delete "$old" --yes --cleanup-tag
