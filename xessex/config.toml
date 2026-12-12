@@ -31,7 +31,7 @@ apkmirror_cf-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube-music"
 
 [GooglePhotos]
 build-mode = "apk"
-version = "experimental"
+version = "latest"
 patches-version = "latest"
 patches-source = "RookieEnough/De-Vanced"
 cli-source = "MorpheApp/morphe-cli"

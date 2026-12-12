@@ -33,15 +33,60 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  run:
+  # Done once for all the apps: the files of j-hc (when asked), and the list of the apps.
+  prepare:
     runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.prepare.outputs.sha }}
+      apps: ${{ steps.prepare.outputs.apps }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+
+      # The changes are passed to the build and release jobs as a patch; the release job commits them,
+      # only when every app was built.
+      - name: Take j-hc upstream
+        if: ${{ inputs.sync }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          xessex/sync-upstream.sh
+
+      - id: prepare
+        run: |
+          git diff --cached --binary > sync.patch
+          echo "j-hc changes: $(wc -l < sync.patch) lines"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          apps=$(grep -oE '^\[[A-Za-z0-9_-]+\]' xessex/config.toml | tr -d '[]' | jq -Rnc '[inputs]')
+          echo "Apps: $apps"
+          echo "apps=$apps" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prepare
+          path: sync.patch
+          retention-days: 3
+
+  # One runner per app, all at the same time. An app that fails is tried again, and goes down to lower
+  # versions (xessex/fallback.sh), without building the others again.
+  build:
+    needs: prepare
+    name: Build ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.prepare.outputs.apps) }}
     env:
       # googleplay: Google Play only. apkmirror: APKMirror only. both: Google Play, then APKMirror.
       # Default: both. Google Play only has the version it serves now, so an app whose version differs is
       # taken from APKMirror.
       APK_SOURCE: ${{ (inputs.source != '' && inputs.source != 'default') && inputs.source || 'both' }}
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/setup-java@v5
         with:
@@ -51,17 +96,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          ref: main
-          fetch-depth: 0
+          ref: ${{ needs.prepare.outputs.sha }}
           submodules: true
 
-      # Committed below only when every app was built.
-      - name: Take j-hc upstream
-        if: ${{ inputs.sync }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: prepare
+          path: ${{ runner.temp }}/prepare
+
+      - name: Use the files of the prepare job
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          xessex/sync-upstream.sh
+          if [ -s "$RUNNER_TEMP/prepare/sync.patch" ]; then git apply --index "$RUNNER_TEMP/prepare/sync.patch"; fi
+          git status --short | head -20
 
       - name: Install bypass dependencies
         run: |
@@ -139,63 +185,78 @@ jobs:
       - name: Join the Xessex code to utils.sh
         run: cat xessex/hooks.sh >> utils.sh
 
-      # The apps are built at the same time, each by its own build.sh in its own copy of the repository
-      # (its own temp/), so they do not share files; the runner, FlareSolverr, WARP and the release are
-      # shared. An app that fails is tried again, and goes down to lower versions (xessex/fallback.sh),
-      # without building the others again. Releases only hold all the apps: a release without one
-      # breaks updating it in Obtainium.
-      - name: Build APKs
+      - name: Keep only ${{ matrix.app }}
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          awk -v app="[$APP]" '{ print } /^\[[A-Za-z0-9_-]+\]$/ && $0 != app { print "enabled = false" }' \
+            xessex/config.toml > config.app.toml
+          mv config.app.toml xessex/config.toml
+          grep -nE '^\[|^enabled' xessex/config.toml
+
+      # A download can fail when Cloudflare blocks it, so the build runs again;
+      # a downloaded APK stays in temp/ and is not downloaded again.
+      - name: Build ${{ matrix.app }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APP: ${{ matrix.app }}
         run: |
-          mkdir -p build logs
-          build_app() {
-            local app=$1 dir="$RUNNER_TEMP/app-$1" attempt
-            rm -rf "$dir"; mkdir -p "$dir"
-            tar --exclude=./.git --exclude=./build --exclude=./logs -cf - . | tar -xf - -C "$dir"
-            cd "$dir" || return 1
-            # Only this app.
-            awk -v app="[$app]" '{ print } /^\[[A-Za-z0-9_-]+\]$/ && $0 != app { print "enabled = false" }' \
-              xessex/config.toml > config.app.toml && mv config.app.toml xessex/config.toml
-            for attempt in 1 2 3; do
-              # A new attempt starts again with FlareSolverr and fresh Cloudflare cookies;
-              # a downloaded APK stays in temp/ and is not downloaded again.
-              rm -rf build build.md temp/cf-state
-              echo "===== $app: attempt $attempt =====" >> "$GITHUB_WORKSPACE/logs/$app.log"
-              ./build.sh xessex/config.toml >> "$GITHUB_WORKSPACE/logs/$app.log" 2>&1 || true
-              if compgen -G "build/*.apk" > /dev/null; then
-                cp build/*.apk "$GITHUB_WORKSPACE/build/"
-                # The lines of this app for the release notes, without the footer of j-hc.
-                sed '/Install \[Microg\]/,$d' build.md > "$GITHUB_WORKSPACE/build/notes-$app.md"
-                return 0
-              fi
-            done
-            return 1
-          }
-          mapfile -t apps < <(grep -oE '^\[[A-Za-z0-9_-]+\]' xessex/config.toml | tr -d '[]')
-          declare -A pids
-          for app in "${apps[@]}"; do
-            build_app "$app" & pids[$app]=$!
+          for attempt in 1 2 3; do
+            # A new attempt starts again with FlareSolverr and fresh Cloudflare cookies.
+            rm -rf build build.md temp/cf-state
+            ./build.sh xessex/config.toml 2>&1 | tee build.log || true
+            if compgen -G "build/*.apk" > /dev/null; then
+              echo "Attempt $attempt: built $(ls build)"
+              # The lines of this app for the release notes, without the footer of j-hc.
+              sed '/Install \[Microg\]/,$d' build.md > "build/notes-$APP.md"
+              exit 0
+            fi
+            echo "::warning::Attempt $attempt did not build $APP, building again"
           done
-          failed=()
-          for app in "${apps[@]}"; do
-            if wait "${pids[$app]}"; then result="built"; else result="FAILED"; failed+=("$app"); fi
-            echo "::group::$app: $result"
-            cat "logs/$app.log"
-            echo "::endgroup::"
-          done
-          ls -l build
-          if [ ${#failed[@]} -gt 0 ]; then
-            echo "::error::Not built: ${failed[*]}. Nothing is released."
-            exit 1
-          fi
+          echo "::error::$APP was not built"
+          exit 1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ matrix.app }}
+          path: build/
+          retention-days: 3
+
+  # Releases only hold all the apps: a release without one breaks updating it in Obtainium.
+  # So this runs only when every app was built.
+  release:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: prepare
+          path: ${{ runner.temp }}/prepare
 
       - name: Commit j-hc upstream
         if: ${{ inputs.sync }}
         run: |
-          if git diff --cached --quiet; then echo "Nothing to commit."; exit 0; fi
+          if [ ! -s "$RUNNER_TEMP/prepare/sync.patch" ]; then echo "Nothing to commit."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git apply --index "$RUNNER_TEMP/prepare/sync.patch"
           git commit -m "Take upstream changes of j-hc/revanced-magisk-module"
+          git pull --rebase origin main
           git push origin HEAD:main
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: apk-*
+          path: build
+          merge-multiple: true
 
       # A release of the private repository, which only you can see. Obtainium updates from it
       # with a GitHub token that can read this repository. Nothing is released when no app version

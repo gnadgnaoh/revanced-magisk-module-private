@@ -9,8 +9,7 @@ repository for Obtainium. This file is written so any person or AI tool can main
 Everything of Xessex is in `xessex/`. All other files are the files of
 `j-hc/revanced-magisk-module`, unchanged, so they can be synced without conflicts.
 
-- `config.toml` – the apps. YouTube and Music: `version = "latest"`, see `fallback.sh`. Google Photos
-  (De-Vanced patches): `version = "experimental"`, the newest version the patches support.
+- `config.toml` – the apps, all with `version = "latest"`, see `fallback.sh`.
   `googleplay-dlurl` (package name) comes before `apkmirror_cf-dlurl`.
 - `patches-*.mpp` – exactly one Xessex patches file; `check.yml` replaces it with a new release.
 - `cf_bypass.sh` – APKMirror through FlareSolverr, then CloudflareBypassForScraping. Downloads send
@@ -34,11 +33,10 @@ Everything of Xessex is in `xessex/`. All other files are the files of
 - `sync-upstream.yml` – daily 04:47 UTC, or manually. Compares with j-hc and calls `build.yml`
   with `sync` only when j-hc changed. Separate from `check.yml`, so a broken upstream never holds
   new patches back.
-- `build.yml` – one runner: it is set up once (j-hc when asked with `sync`, WARP, FlareSolverr,
-  CloudflareBypassForScraping), then the apps are built at the same time, each by its own `build.sh`
-  in its own copy of the repository (only that app enabled), tried up to 3 times, without building
-  the others again. Only when every app was built: the j-hc files are committed, and a release is made
-  when an app version or the patches changed. A release always holds all apps; the last 3 are kept.
+- `build.yml` – a prepare job takes j-hc when asked (`sync`) and lists the apps; then one build job
+  per app, at the same time on their own runners (only that app enabled), tried up to 3 times; then,
+  only when every app was built, the release job commits the j-hc files and releases when an app
+  version or the patches changed. A release always holds all apps; the last 3 are kept.
 
 ## Sync with j-hc
 
