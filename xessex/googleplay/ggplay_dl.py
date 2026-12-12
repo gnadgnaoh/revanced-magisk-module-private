@@ -580,6 +580,12 @@ class GooglePlaySession:
     def build_session(self):
         self.step1_get_dispenser_credentials()
         self.step2_checkin()
+        # Without the device config Google Play picks its default density (xxhdpi)
+        # and leaves out resources some patches need.
+        try:
+            self.step3_upload_device_config()
+        except Exception as e:
+            print(f"[!] Device config upload failed: {e}", file=sys.stderr)
 
     def _download_file(self, url, dest):
         resp = self.session.get(url, stream=True, timeout=120)
