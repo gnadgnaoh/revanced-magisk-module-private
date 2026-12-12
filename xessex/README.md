@@ -34,9 +34,11 @@ Everything of Xessex is in `xessex/`. All other files are the files of
 - `sync-upstream.yml` – daily 04:47 UTC, or manually. Compares with j-hc and calls `build.yml`
   with `sync` only when j-hc changed. Separate from `check.yml`, so a broken upstream never holds
   new patches back.
-- `build.yml` – takes j-hc first when asked (`sync`), builds, retries up to 3 times when an app is
-  missing, commits the j-hc files only when all apps were built, and releases when an app version
-  or the patches changed. A release always holds all apps; the last 3 are kept.
+- `build.yml` – one job per app of `config.toml`, all at the same time on their own runners. Each
+  takes j-hc first when asked (`sync`), builds only its app (the others get `enabled = false`) and
+  tries it up to 3 times. The release job runs only when every app was built: it commits the j-hc
+  files, and releases when an app version or the patches changed. A release always holds all apps;
+  the last 3 are kept.
 
 ## Sync with j-hc
 

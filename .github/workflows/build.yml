@@ -33,15 +33,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  run:
+  # One build job per app of xessex/config.toml.
+  apps:
     runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.apps.outputs.apps }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - id: apps
+        run: |
+          apps=$(grep -oE '^\[[A-Za-z0-9_-]+\]' xessex/config.toml | tr -d '[]' | jq -Rnc '[inputs]')
+          echo "Apps: $apps"
+          echo "apps=$apps" >> "$GITHUB_OUTPUT"
+
+  # Each app is built on its own runner, at the same time as the others: one that fails is tried
+  # again, and goes down to lower versions (xessex/fallback.sh), without the others.
+  build:
+    needs: apps
+    name: Build ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.apps.outputs.apps) }}
     env:
       # googleplay: Google Play only. apkmirror: APKMirror only. both: Google Play, then APKMirror.
       # Default: both. Google Play only has the version it serves now, so an app whose version differs is
       # taken from APKMirror.
       APK_SOURCE: ${{ (inputs.source != '' && inputs.source != 'default') && inputs.source || 'both' }}
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/setup-java@v5
         with:
@@ -55,7 +78,7 @@ jobs:
           fetch-depth: 0
           submodules: true
 
-      # Committed below only when the build passed.
+      # The release job takes j-hc again and commits it, when every app was built.
       - name: Take j-hc upstream
         if: ${{ inputs.sync }}
         run: |
@@ -139,25 +162,65 @@ jobs:
       - name: Join the Xessex code to utils.sh
         run: cat xessex/hooks.sh >> utils.sh
 
-      # Releases only hold all the apps: a release without one breaks updating it in Obtainium.
-      # A download can fail when Cloudflare blocks it, so a build with an app missing runs again;
-      # downloaded apps stay in temp/ and are not downloaded again.
-      - name: Build APKs
+      - name: Keep only ${{ matrix.app }}
+        env:
+          APP: ${{ matrix.app }}
         run: |
-          expected=$(grep -cE '^\[[A-Za-z0-9_-]+\]' xessex/config.toml)
+          awk -v app="[$APP]" '{ print } /^\[[A-Za-z0-9_-]+\]$/ && $0 != app { print "enabled = false" }' \
+            xessex/config.toml > config.app.toml
+          mv config.app.toml xessex/config.toml
+          grep -nE '^\[|^enabled' xessex/config.toml
+
+      # A download can fail when Cloudflare blocks it, so the build runs again;
+      # a downloaded APK stays in temp/ and is not downloaded again.
+      - name: Build ${{ matrix.app }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APP: ${{ matrix.app }}
+        run: |
           for attempt in 1 2 3; do
             # A new attempt starts again with FlareSolverr and fresh Cloudflare cookies.
             rm -rf build build.md temp/cf-state
             ./build.sh xessex/config.toml 2>&1 | tee build.log || true
             shopt -s nullglob; apks=(build/*.apk); shopt -u nullglob
-            echo "Attempt $attempt: ${#apks[@]} of $expected apps built"
-            [ ${#apks[@]} -ge "$expected" ] && exit 0
-            echo "::warning::Attempt $attempt built ${#apks[@]} of $expected apps, building again"
+            if [ ${#apks[@]} -ge 1 ]; then
+              echo "Attempt $attempt: built ${apks[*]}"
+              # The lines of this app for the release notes, without the footer of j-hc.
+              sed '/Install \[Microg\]/,$d' build.md > "build/notes-$APP.md"
+              exit 0
+            fi
+            echo "::warning::Attempt $attempt did not build $APP, building again"
           done
-          echo "::error::Only ${#apks[@]} of $expected apps were built, nothing is released"
+          echo "::error::$APP was not built"
           exit 1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ matrix.app }}
+          path: build/
+          retention-days: 3
+
+  # Releases only hold all the apps: a release without one breaks updating it in Obtainium.
+  # So this runs only when every build job passed.
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+
+      # The build jobs built with these files; they are committed now that every app was built.
+      - name: Take j-hc upstream
+        if: ${{ inputs.sync }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          xessex/sync-upstream.sh
 
       - name: Commit j-hc upstream
         if: ${{ inputs.sync }}
@@ -165,6 +228,12 @@ jobs:
           if git diff --cached --quiet; then echo "Nothing to commit."; exit 0; fi
           git commit -m "Take upstream changes of j-hc/revanced-magisk-module"
           git push origin HEAD:main
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: apk-*
+          path: build
+          merge-multiple: true
 
       # A release of the private repository, which only you can see. Obtainium updates from it
       # with a GitHub token that can read this repository. Nothing is released when no app version
@@ -186,7 +255,7 @@ jobs:
             echo "Nothing changed since the last release."
             exit 0
           fi
-          { cat build.md; echo; echo "Patches: $(basename "${patches[0]}")"; echo "Google Photos patches: De-Vanced $devanced"; echo; echo "<!-- build-sig:$sig -->"; echo "<!-- devanced:$devanced -->"; } > notes.md
+          { cat build/notes-*.md; echo; echo "Patches: $(basename "${patches[0]}")"; echo "Google Photos patches: De-Vanced $devanced"; echo; echo "<!-- build-sig:$sig -->"; echo "<!-- devanced:$devanced -->"; } > notes.md
           tag="build-$(date -u +%Y%m%d%H%M)"
           gh release create "$tag" "${apks[@]}" --title "$tag" --notes-file notes.md --target "$(git rev-parse HEAD)"
           # Keep the last 3 releases.
