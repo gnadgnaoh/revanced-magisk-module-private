@@ -9,19 +9,33 @@ fi
 user_agent="$cf_user_agent"
 FS_COOKIES="${FS_COOKIES:-}"
 
+# Pages are fetched in subshells ($(req url -)), so what they learn is kept in files:
+# whether FlareSolverr failed, and the cookies and user agent of the last solved challenge.
+_CF_STATE_DIR="${TEMP_DIR:-temp}/cf-state"
+mkdir -p "$_CF_STATE_DIR"
+_cf_save_session() {
+	printf '%s' "$FS_COOKIES" >"$_CF_STATE_DIR/cookies"
+	printf '%s' "$user_agent" >"$_CF_STATE_DIR/user_agent"
+}
+_cf_load_session() {
+	[ -f "$_CF_STATE_DIR/cookies" ] && FS_COOKIES=$(cat "$_CF_STATE_DIR/cookies")
+	if [ -s "$_CF_STATE_DIR/user_agent" ]; then user_agent=$(cat "$_CF_STATE_DIR/user_agent"); fi
+}
+
 green_log()  { pr "$1"; }
 red_log()    { epr "$1"; }
 yellow_log() { wpr "$1"; }
 
 _fs_get() {
 	local url=$1
-	local max_retries=3
+	local max_retries=2
 	local attempt
 	for attempt in $(seq 1 $max_retries); do
 		local response
-		response=$(curl -s -X POST 'http://localhost:8191/v1' \
+		# The first challenge starts the browser, which takes longer than later requests.
+		response=$(curl -s --max-time 90 -X POST 'http://localhost:8191/v1' \
 			-H 'Content-Type: application/json' \
-			-d "{\"cmd\":\"request.get\",\"url\":\"$url\",\"maxTimeout\":15000}")
+			-d "{\"cmd\":\"request.get\",\"url\":\"$url\",\"maxTimeout\":60000}")
 		local status
 		status=$(echo "$response" | jq -r '.status // empty')
 		if [[ "$status" == "ok" ]]; then
@@ -29,9 +43,13 @@ _fs_get() {
 			export FS_COOKIES
 			FS_COOKIES=$(echo "$response" | jq -r '[.solution.cookies[] | .name + "=" + .value] | join("; ")')
 			user_agent=$(echo "$response" | jq -r '.solution.userAgent // empty')
+			_cf_save_session
 			return 0
 		fi
-		yellow_log "[!] FlareSolverr attempt $attempt/$max_retries failed: $url"
+		local reason
+		reason=$(echo "$response" | jq -r '.message // empty' 2>/dev/null)
+		[ -z "$reason" ] && reason="no response"
+		yellow_log "[!] FlareSolverr attempt $attempt/$max_retries failed ($reason): $url"
 		sleep 5
 	done
 	red_log "[-] FlareSolverr failed after $max_retries attempts: $url"
@@ -60,6 +78,7 @@ _cfb_get() {
 				local cfb_ua
 				cfb_ua=$(grep -i '^x-cf-bypasser-user-agent:' /tmp/cfb_response_headers.txt 2>/dev/null | cut -d':' -f2- | xargs)
 				[[ -n "$cfb_ua" ]] && user_agent="$cfb_ua"
+				_cf_save_session
 				rm -f "$response_file" /tmp/cfb_response_headers.txt
 				return 0
 			fi
@@ -70,12 +89,12 @@ _cfb_get() {
 	return 1
 }
 
-_FFS_FAILED=0
+rm -f "$_CF_STATE_DIR/fs_failed"
 _cf_get() {
-	if [[ "$_FFS_FAILED" -eq 0 ]]; then
+	if [ ! -f "$_CF_STATE_DIR/fs_failed" ]; then
 		_fs_get "$@" && return 0
-		yellow_log "[!] FlareSolverr failed, falling back to CFB"
-		_FFS_FAILED=1
+		yellow_log "[!] FlareSolverr failed, using CFB for the rest of the build"
+		: >"$_CF_STATE_DIR/fs_failed"
 	fi
 	_cfb_get "$@"
 }
@@ -89,6 +108,7 @@ cf_req() {
 		return 0
 	fi
 	if [ -f "$op" ]; then return 0; fi
+	_cf_load_session
 	local cookie_args=()
 	[ -n "$FS_COOKIES" ] && cookie_args=(--header "Cookie: $FS_COOKIES")
 	local dlp
