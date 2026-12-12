@@ -26,48 +26,29 @@ green_log()  { pr "$1"; }
 red_log()    { epr "$1"; }
 yellow_log() { wpr "$1"; }
 
-# One FlareSolverr session for the build: the browser stays open, so a challenge after the first is fast.
-_fs_session() {
-	if [ ! -s "$_CF_STATE_DIR/fs_session" ]; then
-		curl -s --max-time 60 -X POST 'http://localhost:8191/v1' -H 'Content-Type: application/json' \
-			-d '{"cmd":"sessions.create","session":"rvmm"}' >/dev/null 2>&1 || return 0
-		printf 'rvmm' >"$_CF_STATE_DIR/fs_session"
-	fi
-	cat "$_CF_STATE_DIR/fs_session"
-}
-
+# As FiorenMas does: FlareSolverr waits up to 15 seconds, 3 attempts; after that CFB is used.
 _fs_get() {
 	local url=$1
 	local max_retries=3
-	local attempt session
-	session=$(_fs_session)
+	local attempt
 	for attempt in $(seq 1 $max_retries); do
-		local response request
-		request=$(jq -nc --arg url "$url" --arg session "$session" \
-			'{cmd: "request.get", url: $url, maxTimeout: 120000} + (if $session != "" then {session: $session} else {} end)')
-		response=$(curl -s --max-time 150 -X POST 'http://localhost:8191/v1' \
-			-H 'Content-Type: application/json' -d "$request")
+		local response
+		response=$(curl -s -X POST 'http://localhost:8191/v1' \
+			-H 'Content-Type: application/json' \
+			-d "{\"cmd\":\"request.get\",\"url\":\"$url\",\"maxTimeout\":15000}")
 		local status
 		status=$(echo "$response" | jq -r '.status // empty' 2>/dev/null)
 		if [[ "$status" == "ok" ]]; then
 			html=$(echo "$response" | jq -r '.solution.response // empty')
 			export FS_COOKIES
 			FS_COOKIES=$(echo "$response" | jq -r '[.solution.cookies[] | .name + "=" + .value] | join("; ")')
-			user_agent=$(echo "$response" | jq -r '.solution.userAgent // empty')
+			local fs_ua
+			fs_ua=$(echo "$response" | jq -r '.solution.userAgent // empty')
+			[[ -n "$fs_ua" ]] && user_agent="$fs_ua"
 			_cf_save_session
 			return 0
 		fi
-		local reason
-		reason=$(echo "$response" | jq -r '.message // empty' 2>/dev/null)
-		[ -z "$reason" ] && reason="no response"
-		yellow_log "[!] FlareSolverr attempt $attempt/$max_retries failed ($reason): $url"
-		# A session that is stuck is dropped; the next attempt opens a new browser.
-		if [ -n "$session" ]; then
-			curl -s --max-time 30 -X POST 'http://localhost:8191/v1' -H 'Content-Type: application/json' \
-				-d "{\"cmd\":\"sessions.destroy\",\"session\":\"$session\"}" >/dev/null 2>&1 || :
-			rm -f "$_CF_STATE_DIR/fs_session"
-			session=$(_fs_session)
-		fi
+		yellow_log "[!] FlareSolverr attempt $attempt/$max_retries failed: $url"
 		sleep 5
 	done
 	red_log "[-] FlareSolverr failed after $max_retries attempts: $url"
@@ -107,30 +88,8 @@ _cfb_get() {
 	return 1
 }
 
-# The cookies of a solved challenge are valid for a while: a page is first fetched with them,
-# and the challenge is solved again only when Cloudflare asks for it.
-_cf_direct() {
-	local url=$1 file code
-	_cf_load_session
-	[ -n "$FS_COOKIES" ] || return 1
-	file=$(mktemp)
-	code=$(curl -sL --compressed --max-time 60 -o "$file" -w '%{http_code}' \
-		-H "User-Agent: $user_agent" -H "Cookie: $FS_COOKIES" \
-		-H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' \
-		-H 'Accept-Language: en-US,en;q=0.9' "$url") || code=000
-	if [ "$code" = 200 ] && ! grep -qiE '<title>(Just a moment|Attention Required)' "$file"; then
-		html=$(cat "$file")
-		rm -f "$file"
-		[ -n "$html" ]
-		return
-	fi
-	rm -f "$file"
-	return 1
-}
-
-rm -f "$_CF_STATE_DIR/fs_failed" "$_CF_STATE_DIR/fs_session"
+rm -f "$_CF_STATE_DIR/fs_failed"
 _cf_get() {
-	_cf_direct "$@" && return 0
 	if [ ! -f "$_CF_STATE_DIR/fs_failed" ]; then
 		_fs_get "$@" && return 0
 		yellow_log "[!] FlareSolverr failed, using CFB for the rest of the build"
