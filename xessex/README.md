@@ -1,0 +1,37 @@
+# Xessex APK builds (private)
+
+Builds YouTube, YouTube Music and Google Photos APKs with the Xessex patches
+(`gnadgnaoh/morphe-patches-private`) and De-Vanced, and releases them in this private
+repository for Obtainium. This file is written so any person or AI tool can maintain the repo.
+
+## Layout
+
+Everything of Xessex is in `xessex/`. All other files are the files of
+`j-hc/revanced-magisk-module`, unchanged, so they can be synced without conflicts.
+
+- `config.toml` – the apps. `version = "experimental"`: the newest version the patches support,
+  experimental ones included. `googleplay-dlurl` (package name) comes before `apkmirror_cf-dlurl`.
+- `patches-*.mpp` – exactly one Xessex patches file; `check.yml` replaces it with a new release.
+- `cf_bypass.sh` – APKMirror through FlareSolverr, then CloudflareBypassForScraping. Downloads send
+  the page as referer, are checked to be archives, and are retried with a new challenge.
+- `googleplay/` – Google Play downloads (`ggplay_dl.py` from FiorenMas, rewritten from Aurora Store,
+  anonymous Aurora dispenser accounts, device profile of a Pixel 9a arm64). Used when Google Play
+  serves the version that is built; otherwise APKMirror is used. The Google signature is checked.
+- `hooks.sh` – appended to `utils.sh` at build time, to load the two download sources above.
+- `sync-upstream.sh` – takes the files of j-hc (see below). `upstream-commit` is the last synced commit.
+
+## Workflows (`.github/workflows/`, never synced)
+
+- `check.yml` – daily 03:17 UTC, or manually. Looks for a new `.mpp` release of the patches
+  repository (needs the secret `PATCHES_TOKEN`, Contents: Read on it), a new De-Vanced release,
+  and changes of j-hc. Calls `build.yml` only when anything is new.
+- `build.yml` – takes j-hc first when asked (`sync`), builds, retries up to 3 times when an app is
+  missing, commits the j-hc files only when all apps were built, and releases when an app version
+  or the patches changed. A release always holds all apps; the last 3 are kept.
+
+## Sync with j-hc
+
+`xessex/sync-upstream.sh [URL] [branch]` replaces every file of upstream and deletes the files
+upstream deleted, except `.github/`, `xessex/` and the keystores (a new key would change the
+signature of the APKs, and Obtainium could not update the installed apps). No merge, so no conflict.
+If upstream changes break the build, nothing is committed or released and GitHub emails the owner.

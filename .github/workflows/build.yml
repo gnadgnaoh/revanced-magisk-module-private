@@ -2,17 +2,24 @@ name: Build Xessex APKs
 on:
   push:
     branches: [main]
-    paths: ['xessex/**', '.github/workflows/build.yml', 'build.sh', 'utils.sh', 'cf_bypass.sh']
+    paths: ['xessex/**', '.github/workflows/build.yml', 'build.sh', 'utils.sh']
   workflow_dispatch:
     inputs:
       force:
         description: Release even if no app or patches changed
         type: boolean
         default: false
-  # Called by check.yml when new patches were released.
+      sync:
+        description: Take the files of j-hc/revanced-magisk-module first
+        type: boolean
+        default: false
+  # Called by check.yml when new patches were released or j-hc changed.
   workflow_call:
     inputs:
       force:
+        type: boolean
+        default: false
+      sync:
         type: boolean
         default: false
 
@@ -38,10 +45,22 @@ jobs:
           fetch-depth: 0
           submodules: true
 
+      # Committed below only when the build passed.
+      - name: Take j-hc upstream
+        if: ${{ inputs.sync }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          xessex/sync-upstream.sh
+
       - name: Install bypass dependencies
         run: |
           sudo apt-get update -y
           sudo apt-get install -y jq curl wget unzip
+
+      # Downloads from Google Play, see xessex/googleplay/googleplay.sh.
+      - name: Install Google Play downloader
+        run: pip install --quiet -r xessex/googleplay/requirements.txt
 
       - name: Start FlareSolverr
         run: |
@@ -80,6 +99,11 @@ jobs:
           mkdir -p temp/gnadgnaoh-rv
           cp "${files[0]}" temp/gnadgnaoh-rv/
 
+      # utils.sh stays the file of j-hc in the repository; the Xessex sources are joined here.
+      # Not staged, so the commit of an upstream sync below does not take it.
+      - name: Join the Xessex code to utils.sh
+        run: cat xessex/hooks.sh >> utils.sh
+
       # Releases only hold all the apps: a release without one breaks updating it in Obtainium.
       # A download can fail when Cloudflare blocks it, so a build with an app missing runs again;
       # downloaded apps stay in temp/ and are not downloaded again.
@@ -99,6 +123,13 @@ jobs:
           exit 1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Commit j-hc upstream
+        if: ${{ inputs.sync }}
+        run: |
+          if git diff --cached --quiet; then echo "Nothing to commit."; exit 0; fi
+          git commit -m "Take upstream changes of j-hc/revanced-magisk-module"
+          git push origin HEAD:main
 
       # A release of the private repository, which only you can see. Obtainium updates from it
       # with a GitHub token that can read this repository. Nothing is released when no app version
