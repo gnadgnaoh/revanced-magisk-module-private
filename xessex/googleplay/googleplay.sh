@@ -19,7 +19,8 @@ get_googleplay_resp() {
 				grep '^{' <<<"$out" | tail -1 >"$json"
 				break
 			fi
-			wpr "Google Play attempt $attempt/3 failed for $1: $(tail -1 "$log")"
+			wpr "Google Play attempt $attempt/3 failed for $1:"
+			tail -5 "$log" >&2
 			rm -f "$zip" "$json"
 			sleep 10
 		done

@@ -5,4 +5,9 @@
 . "${CWD:-$(pwd)}/xessex/cf_bypass.sh"
 DL_SRCS+=("apkmirror_cf")
 . "${CWD:-$(pwd)}/xessex/googleplay/googleplay.sh"
-DL_SRCS=("googleplay" "${DL_SRCS[@]}")
+if [ "${GOOGLEPLAY_ONLY:-false}" = true ]; then
+	# While Google Play is being fixed: no other source, so a failure shows in the build.
+	DL_SRCS=("googleplay")
+else
+	DL_SRCS=("googleplay" "${DL_SRCS[@]}")
+fi

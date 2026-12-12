@@ -30,6 +30,9 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
+    env:
+      # Temporary: Google Play only, no APKMirror fallback, until the Google Play download works.
+      GOOGLEPLAY_ONLY: "true"
     permissions:
       contents: write
     steps:
