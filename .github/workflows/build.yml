@@ -2,12 +2,14 @@ name: Build Xessex APKs
 on:
   push:
     branches: [main]
-    paths: ['xessex/**', '.github/workflows/build.yml', 'build.sh', 'utils.sh']
+    paths: ['xessex/**', '.github/workflows/build.yml', 'build.sh', 'utils.sh', 'cf_bypass.sh']
   workflow_dispatch:
 
 jobs:
   run:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/setup-java@v5
         with:
@@ -65,6 +67,23 @@ jobs:
         run: ./build.sh xessex/config.toml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # A release of the private repository, which only you can see. Obtainium updates from it
+      # with a GitHub token that can read this repository.
+      - name: Release APKs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          shopt -s nullglob
+          apks=(build/*.apk)
+          if [ ${#apks[@]} -eq 0 ]; then echo "::error::No APK was built"; exit 1; fi
+          tag="build-$(date -u +%Y%m%d)-${{ github.run_number }}"
+          gh release create "$tag" "${apks[@]}" --title "$tag" --notes-file build.md --target "${{ github.sha }}"
+          # Keep the last 3 releases.
+          gh release list --limit 100 --json tagName --jq '.[3:][].tagName' | while read -r old; do
+            gh release delete "$old" --yes --cleanup-tag
+          done
 
       - name: Upload APKs
         if: always()
