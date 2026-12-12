@@ -37,8 +37,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # googleplay: Google Play only. apkmirror: APKMirror only. both: Google Play, then APKMirror.
-      # Temporary default: Google Play only, until the Google Play download works.
-      APK_SOURCE: ${{ (inputs.source != '' && inputs.source != 'default') && inputs.source || 'googleplay' }}
+      # Default: both. Google Play only has the version it serves now, so an app whose version differs is
+      # taken from APKMirror.
+      APK_SOURCE: ${{ (inputs.source != '' && inputs.source != 'default') && inputs.source || 'both' }}
     permissions:
       contents: write
     steps:
