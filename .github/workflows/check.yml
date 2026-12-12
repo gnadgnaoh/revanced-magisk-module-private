@@ -1,0 +1,81 @@
+name: Check new patches
+
+# Every day, an hour after the patches repository: look for a new Xessex patches release
+# (and a new De-Vanced release for Google Photos). Only then is build.yml called.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: check-patches
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 1
+
+      # Needs the secret PATCHES_TOKEN: a token that can read gnadgnaoh/morphe-patches-private.
+      - name: Look for new patches
+        id: check
+        env:
+          PATCHES_TOKEN: ${{ secrets.PATCHES_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PATCHES_REPO: gnadgnaoh/morphe-patches-private
+        run: |
+          changed=false
+
+          if [ -z "$PATCHES_TOKEN" ]; then
+            echo "::error::Add the secret PATCHES_TOKEN (Contents: Read on $PATCHES_REPO) to take new patches."
+          else
+            name=$(GH_TOKEN=$PATCHES_TOKEN gh release view --repo "$PATCHES_REPO" --json assets \
+              --jq '[.assets[].name | select(endswith(".mpp"))][0] // empty')
+            if [ -z "$name" ]; then
+              echo "::warning::No patches release found"
+            elif [ -f "xessex/$name" ]; then
+              echo "Xessex patches are up to date: $name"
+            else
+              echo "New Xessex patches: $name"
+              git rm -q xessex/patches-*.mpp
+              GH_TOKEN=$PATCHES_TOKEN gh release download --repo "$PATCHES_REPO" --pattern "$name" --dir xessex
+              ver=${name#patches-}; ver=${ver%.mpp}
+              sed -i "s/^patches-version = \"v[0-9][^\"]*\"/patches-version = \"v$ver\"/" xessex/config.toml
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add xessex
+              git commit -m "Update patches to v$ver"
+              git push origin HEAD:main
+              changed=true
+            fi
+          fi
+
+          devanced=$(gh api repos/RookieEnough/De-Vanced/releases/latest --jq .tag_name || true)
+          last=$(gh release view --repo "${{ github.repository }}" --json body --jq .body 2>/dev/null \
+            | grep -o 'devanced:[^ >]*' | cut -d: -f2 || true)
+          if [ -n "$devanced" ] && [ "$devanced" != "$last" ]; then
+            echo "New Google Photos patches: De-Vanced $devanced (last build: ${last:-none})"
+            changed=true
+          fi
+
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          [ "$changed" = true ] || echo "Nothing new, nothing to build."
+
+  build:
+    name: Build
+    needs: check
+    if: ${{ needs.check.outputs.changed == 'true' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
