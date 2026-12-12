@@ -51,7 +51,7 @@ jobs:
       - name: Use local Xessex patches
         run: |
           mkdir -p temp/gnadgnaoh-rv
-          cp xessex/patches-2.5.0-xessex.1.mpp temp/gnadgnaoh-rv/
+          cp xessex/patches-2.5.0-xessex.2.mpp temp/gnadgnaoh-rv/
 
       - name: Build APKs
         run: ./build.sh xessex/config.toml
