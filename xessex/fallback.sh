@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Version fallback, joined to utils.sh with xessex/hooks.sh (utils.sh stays the file of j-hc).
 #
-# An app with version = "latest" is built from the newest version, and when the patches fail on it,
-# from the next lower version, and so on: up to XS_MAX_VERSIONS versions (5).
-# The newest version is the one Google Play serves when Google Play works, so the app follows the
-# Play Store; the lower versions come from APKMirror. The patches are applied with -f (force),
-# so a version the patches do not list is still patched.
+# An app with version = "latest" is built from the version Google Play serves. When the patches fail
+# on it, the next lower versions are taken from APKMirror, up to XS_MAX_VERSIONS versions in all (5).
+# APKMirror is asked only then, so a build where Google Play works does not need Cloudflare.
+# When Google Play does not work, the versions all come from APKMirror, newest first.
+# The patches are applied with -f (force), so a version the patches do not list is still patched.
 # Other version modes (auto, experimental, a version) build as j-hc does.
 #
-# Patching counts as failed when a patch fails (SEVERE) or when no patch is applied, which happens
-# when the patches do not take the version of the APK; the APK is then not kept.
+# Patching counts as failed when a patch fails (SEVERE) or when no patch is applied; the APK is then
+# not kept. A suffix of the version, such as -SECONDARY of YouTube on APKMirror, is left out of the
+# names of the APKs and of the release notes: only the version number is kept.
 
 eval "_jhc_$(declare -f patch_apk)"
 eval "_jhc_$(declare -f build_rv)"
@@ -28,26 +29,39 @@ patch_apk() {
 	return "$rc"
 }
 
-# Versions to try, newest first, one per version number (21.49.127 and 21.49.127-SECONDARY are one).
-_xs_versions() {
+# Versions of APKMirror, newest first, one per version number; below $2 when it is given.
+_xs_apkmirror_versions() {
 	local -n _a=$1
-	local vers=() v gp=""
-	if [ -n "${_a[googleplay_dlurl]-}" ] && isoneof googleplay "${DL_SRCS[@]}" &&
-		get_googleplay_resp "${_a[googleplay_dlurl]}"; then
-		gp=$__GP_VER__
-		vers+=("$gp")
-	fi
-	if [ -n "${_a[apkmirror_cf_dlurl]-}" ] && isoneof apkmirror_cf "${DL_SRCS[@]}" &&
-		get_apkmirror_cf_resp "${_a[apkmirror_cf_dlurl]%/}"; then
-		while read -r v; do [ -n "$v" ] && vers+=("$v"); done < <(get_apkmirror_cf_vers)
-	fi
-	printf '%s\n' "${vers[@]}" | sort -s -t- -k1,1Vr | awk -F- 'NF && !seen[$1]++' | while read -r v; do
-		# Nothing newer than Google Play.
-		if [ -n "$gp" ] && [ "$(printf '%s\n' "${v%%-*}" "${gp%%-*}" | sort -V | tail -1)" != "${gp%%-*}" ]; then
-			continue
+	local below=${2:-} v
+	[ -n "${_a[apkmirror_cf_dlurl]-}" ] && isoneof apkmirror_cf "${DL_SRCS[@]}" || return 0
+	get_apkmirror_cf_resp "${_a[apkmirror_cf_dlurl]%/}" || return 0
+	get_apkmirror_cf_vers | awk NF | sort -s -t- -k1,1Vr | awk -F- '!seen[$1]++' | while read -r v; do
+		if [ -n "$below" ]; then
+			[ "${v%%-*}" = "${below%%-*}" ] && continue
+			[ "$(printf '%s\n' "${v%%-*}" "${below%%-*}" | sort -V | tail -1)" = "${below%%-*}" ] || continue
 		fi
 		echo "$v"
-	done | head -n "${XS_MAX_VERSIONS:-5}"
+	done
+}
+
+# Tries one version (args of build_rv); true when an APK of the app was built.
+_xs_try() {
+	local v=$1 before after f
+	args[version]=$v
+	before=$(find "$BUILD_DIR" -maxdepth 1 -name "${_xs_app}-${_xs_brand}-*" 2>/dev/null | wc -l)
+	_jhc_build_rv "$(declare -p args)"
+	after=$(find "$BUILD_DIR" -maxdepth 1 -name "${_xs_app}-${_xs_brand}-*" 2>/dev/null | wc -l)
+	if [ "$after" -gt "$before" ]; then
+		# Only the version number: youtube-...-v21.49.127-SECONDARY-arm64-v8a.apk -> ...-v21.49.127-arm64-v8a.apk
+		for f in "$BUILD_DIR/${_xs_app}-${_xs_brand}-"*; do
+			[[ $f =~ ^(.*-v[0-9][0-9.]*)-[A-Z][A-Z0-9]*(-.*)$ ]] && mv -f "$f" "${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
+		done
+		[ -f build.md ] && sed -i -E "s/^(${_xs_table}: [0-9][0-9.]*)-[A-Z][A-Z0-9]*  \$/\1  /" build.md
+		return 0
+	fi
+	# The build log names the version that was built only.
+	[ -f build.md ] && sed -i "/^${_xs_table}: ${v//./\\.}  \$/d" build.md
+	return 1
 }
 
 build_rv() {
@@ -56,28 +70,29 @@ build_rv() {
 		_jhc_build_rv "$1"
 		return
 	fi
-	local table=${args[table]} app=${args[app_name],,} brand=${args[rv_brand],,}
-	app=${app// /-}
-	brand=${brand// /-}
-	local list v before after
-	list=$(_xs_versions args)
-	if [ -z "$list" ]; then
-		epr "No version of '${table}' found, not building it"
-		return 0
+	_xs_table=${args[table]}
+	_xs_app=${args[app_name],,}
+	_xs_app=${_xs_app// /-}
+	_xs_brand=${args[rv_brand],,}
+	_xs_brand=${_xs_brand// /-}
+	local max=${XS_MAX_VERSIONS:-5} tried=() gp="" v
+
+	if [ -n "${args[googleplay_dlurl]-}" ] && isoneof googleplay "${DL_SRCS[@]}" &&
+		get_googleplay_resp "${args[googleplay_dlurl]}"; then
+		gp=$__GP_VER__
+		pr "Building '${_xs_table}' from ${gp}, the version Google Play serves"
+		tried+=("$gp")
+		_xs_try "$gp" && return 0
+		wpr "'${_xs_table}' was not built from ${gp}, trying lower versions from APKMirror"
 	fi
-	pr "Versions of '${table}' to try, newest first: $(paste -sd' ' <<<"$list")"
-	for v in $list; do
-		args[version]=$v
-		before=$(find "$BUILD_DIR" -maxdepth 1 -name "${app}-${brand}-*" 2>/dev/null | wc -l)
-		_jhc_build_rv "$(declare -p args)"
-		after=$(find "$BUILD_DIR" -maxdepth 1 -name "${app}-${brand}-*" 2>/dev/null | wc -l)
-		if [ "$after" -gt "$before" ]; then
-			return 0
-		fi
-		# The build log names the version that was built only.
-		[ -f build.md ] && sed -i "/^${table}: ${v//./\\.}  \$/d" build.md
-		wpr "'${table}' was not built from ${v}, trying the next lower version"
+
+	for v in $(_xs_apkmirror_versions args "$gp"); do
+		[ ${#tried[@]} -ge "$max" ] && break
+		pr "Building '${_xs_table}' from ${v}"
+		tried+=("$v")
+		_xs_try "$v" && return 0
+		wpr "'${_xs_table}' was not built from ${v}, trying the next lower version"
 	done
-	epr "'${table}' was not built from any of: $(paste -sd' ' <<<"$list")"
+	epr "'${_xs_table}' was not built from any of: ${tried[*]:-no version found}"
 	return 0
 }

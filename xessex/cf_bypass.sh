@@ -26,29 +26,30 @@ green_log()  { pr "$1"; }
 red_log()    { epr "$1"; }
 yellow_log() { wpr "$1"; }
 
-# As FiorenMas does: FlareSolverr waits up to 15 seconds, 3 attempts; after that CFB is used.
 _fs_get() {
 	local url=$1
-	local max_retries=3
+	local max_retries=2
 	local attempt
 	for attempt in $(seq 1 $max_retries); do
 		local response
-		response=$(curl -s -X POST 'http://localhost:8191/v1' \
+		# The first challenge starts the browser, which takes longer than later requests.
+		response=$(curl -s --max-time 90 -X POST 'http://localhost:8191/v1' \
 			-H 'Content-Type: application/json' \
-			-d "{\"cmd\":\"request.get\",\"url\":\"$url\",\"maxTimeout\":15000}")
+			-d "{\"cmd\":\"request.get\",\"url\":\"$url\",\"maxTimeout\":60000}")
 		local status
-		status=$(echo "$response" | jq -r '.status // empty' 2>/dev/null)
+		status=$(echo "$response" | jq -r '.status // empty')
 		if [[ "$status" == "ok" ]]; then
 			html=$(echo "$response" | jq -r '.solution.response // empty')
 			export FS_COOKIES
 			FS_COOKIES=$(echo "$response" | jq -r '[.solution.cookies[] | .name + "=" + .value] | join("; ")')
-			local fs_ua
-			fs_ua=$(echo "$response" | jq -r '.solution.userAgent // empty')
-			[[ -n "$fs_ua" ]] && user_agent="$fs_ua"
+			user_agent=$(echo "$response" | jq -r '.solution.userAgent // empty')
 			_cf_save_session
 			return 0
 		fi
-		yellow_log "[!] FlareSolverr attempt $attempt/$max_retries failed: $url"
+		local reason
+		reason=$(echo "$response" | jq -r '.message // empty' 2>/dev/null)
+		[ -z "$reason" ] && reason="no response"
+		yellow_log "[!] FlareSolverr attempt $attempt/$max_retries failed ($reason): $url"
 		sleep 5
 	done
 	red_log "[-] FlareSolverr failed after $max_retries attempts: $url"
