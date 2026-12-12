@@ -63,7 +63,7 @@ DEVICE_PROPERTIES = {
     "Client": "android-google",
     "SimOperator": "38",
     "CellOperator": "310",
-    "Screen.Density": "560",
+    "Screen.Density": "640",
     "Screen.Width": "1080",
     "Screen.Height": "2424",
     "Platforms": "arm64-v8a",

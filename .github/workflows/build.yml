@@ -196,6 +196,8 @@ jobs:
       # a downloaded APK stays in temp/ and is not downloaded again.
       - name: Build ${{ matrix.app }}
         env:
+          # utils.sh reads GH_TOKEN; without it the GitHub API answers 403 (rate limit).
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APP: ${{ matrix.app }}
         run: |
