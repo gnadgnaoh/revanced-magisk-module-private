@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-if [ -z "${cf_user_agent:-}" ]; then
-	cf_user_agent=$(wget -qO- https://www.whatismybrowser.com/guides/the-latest-user-agent/firefox 2>/dev/null \
-		| tr '\n' ' ' | sed 's#</tr>#\n#g' \
-		| grep 'Firefox (Standard)' \
-		| sed -n 's/.*<span class="code">\([^<]*Android[^<]*\)<\/span>.*/\1/p') || cf_user_agent=
-	[ -z "$cf_user_agent" ] && cf_user_agent='Mozilla/5.0 (Android 16; Mobile; rv:146.0) Gecko/146.0 Firefox/146.0'
-fi
-user_agent="$cf_user_agent"
-FS_COOKIES="${FS_COOKIES:-}"
+# APKMirror through Cloudflare with FlareSolverr, written after the logs of the builds:
+# - The cookies of a challenge FlareSolverr solved download the APKs (with its user agent), so they
+#   are also used for the pages; FlareSolverr is asked only when Cloudflare asks again.
+# - FlareSolverr keeps one browser (session "rvmm"), started and warmed up by build.yml before the
+#   build: the first challenge of a new browser often took longer than 60 seconds.
+# - CloudflareBypassForScraping is not used: it fetched pages, but every download with its cookies
+#   was blocked.
+user_agent='Mozilla/5.0 (Android 16; Mobile; rv:146.0) Gecko/146.0 Firefox/146.0'
+FS_COOKIES=""
+_FS_URL='http://localhost:8191/v1'
+_FS_SESSION=rvmm
 
-# Pages are fetched in subshells ($(req url -)), so what they learn is kept in files:
-# whether FlareSolverr failed, and the cookies and user agent of the last solved challenge.
+# Pages are fetched in subshells ($(req url -)), so the cookies and user agent are kept in files.
 _CF_STATE_DIR="${TEMP_DIR:-temp}/cf-state"
 mkdir -p "$_CF_STATE_DIR"
 _cf_save_session() {
@@ -22,82 +23,53 @@ _cf_load_session() {
 	if [ -s "$_CF_STATE_DIR/user_agent" ]; then user_agent=$(cat "$_CF_STATE_DIR/user_agent"); fi
 }
 
-green_log()  { pr "$1"; }
-red_log()    { epr "$1"; }
-yellow_log() { wpr "$1"; }
+_fs_cmd() { curl -s --max-time 150 -X POST "$_FS_URL" -H 'Content-Type: application/json' -d "$1"; }
 
+# Solves the page with FlareSolverr: html, FS_COOKIES and user_agent.
 _fs_get() {
-	local url=$1
-	local max_retries=2
-	local attempt
-	for attempt in $(seq 1 $max_retries); do
-		local response
-		# The first challenge starts the browser, which takes longer than later requests.
-		response=$(curl -s --max-time 90 -X POST 'http://localhost:8191/v1' \
-			-H 'Content-Type: application/json' \
-			-d "{\"cmd\":\"request.get\",\"url\":\"$url\",\"maxTimeout\":60000}")
-		local status
-		status=$(echo "$response" | jq -r '.status // empty')
-		if [[ "$status" == "ok" ]]; then
-			html=$(echo "$response" | jq -r '.solution.response // empty')
-			export FS_COOKIES
-			FS_COOKIES=$(echo "$response" | jq -r '[.solution.cookies[] | .name + "=" + .value] | join("; ")')
-			user_agent=$(echo "$response" | jq -r '.solution.userAgent // empty')
+	local url=$1 attempt response status
+	for attempt in 1 2 3; do
+		response=$(_fs_cmd "$(jq -nc --arg url "$url" --arg s "$_FS_SESSION" \
+			'{cmd: "request.get", url: $url, session: $s, maxTimeout: 90000}')")
+		status=$(jq -r '.status // empty' <<<"$response" 2>/dev/null)
+		if [ "$status" = ok ]; then
+			html=$(jq -r '.solution.response // empty' <<<"$response")
+			FS_COOKIES=$(jq -r '[.solution.cookies[] | .name + "=" + .value] | join("; ")' <<<"$response")
+			user_agent=$(jq -r '.solution.userAgent // empty' <<<"$response")
 			_cf_save_session
 			return 0
 		fi
-		local reason
-		reason=$(echo "$response" | jq -r '.message // empty' 2>/dev/null)
-		[ -z "$reason" ] && reason="no response"
-		yellow_log "[!] FlareSolverr attempt $attempt/$max_retries failed ($reason): $url"
+		wpr "FlareSolverr attempt $attempt/3 failed ($(jq -r '.message // "no answer"' <<<"$response" 2>/dev/null)): $url"
+		# A new browser for the next attempt.
+		_fs_cmd "{\"cmd\":\"sessions.destroy\",\"session\":\"$_FS_SESSION\"}" >/dev/null || :
+		_fs_cmd "{\"cmd\":\"sessions.create\",\"session\":\"$_FS_SESSION\"}" >/dev/null || :
 		sleep 5
 	done
-	red_log "[-] FlareSolverr failed after $max_retries attempts: $url"
+	epr "FlareSolverr failed 3 times: $url"
 	return 1
 }
 
-_cfb_get() {
-	local url=$1
-	local max_retries=3
-	local attempt
-	for attempt in $(seq 1 $max_retries); do
-		local response_file
-		rm -f /tmp/cfb_response_headers.txt
-		response_file=$(mktemp)
-		local http_code
-		http_code=$(curl -s -o "$response_file" -w '%{http_code}' \
-			-D /tmp/cfb_response_headers.txt \
-			-G --data-urlencode "url=$url" \
-			--max-time 120 \
-			"http://localhost:8000/html")
-		if [[ "$http_code" == "200" ]]; then
-			html=$(cat "$response_file")
-			if [[ -n "$html" ]]; then
-				export FS_COOKIES
-				FS_COOKIES=$(grep -i '^x-cf-bypasser-cookies:' /tmp/cfb_response_headers.txt 2>/dev/null | cut -d':' -f2- | xargs)
-				local cfb_ua
-				cfb_ua=$(grep -i '^x-cf-bypasser-user-agent:' /tmp/cfb_response_headers.txt 2>/dev/null | cut -d':' -f2- | xargs)
-				[[ -n "$cfb_ua" ]] && user_agent="$cfb_ua"
-				_cf_save_session
-				rm -f "$response_file" /tmp/cfb_response_headers.txt
-				return 0
-			fi
-		else
-			yellow_log "[!] CFB attempt $attempt/$max_retries: HTTP $http_code: $url"
-		fi
-	done
-	return 1
-}
-
-rm -f "$_CF_STATE_DIR/fs_failed"
-_cf_get() {
-	if [ ! -f "$_CF_STATE_DIR/fs_failed" ]; then
-		_fs_get "$@" && return 0
-		yellow_log "[!] FlareSolverr failed, using CFB for the rest of the build"
-		: >"$_CF_STATE_DIR/fs_failed"
+# Fetches the page with the cookies of the last challenge; fails when Cloudflare asks again.
+_cf_direct() {
+	local url=$1 file code
+	_cf_load_session
+	[ -n "$FS_COOKIES" ] || return 1
+	file=$(mktemp)
+	code=$(curl -sL --compressed --max-time 60 -o "$file" -w '%{http_code}' \
+		-H "User-Agent: $user_agent" -H "Cookie: $FS_COOKIES" \
+		-H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' \
+		-H 'Accept-Language: en-US,en;q=0.9' "$url") || code=000
+	if [ "$code" = 200 ] && ! grep -qiE '<title>(Just a moment|Attention Required)' "$file"; then
+		html=$(cat "$file")
+		rm -f "$file"
+		[ -n "$html" ]
+		return
 	fi
-	_cfb_get "$@"
+	rm -f "$file"
+	return 1
 }
+
+_cf_get() { _cf_direct "$1" || _fs_get "$1"; }
 
 _cf_is_archive() {
 	# APK and APKM files are ZIP archives; Cloudflare answers with an HTML page instead.
@@ -134,7 +106,7 @@ cf_req() {
 		# A new challenge gives new cookies, and the page a new download link.
 		if [ -n "$referer" ]; then
 			local html="" fresh
-			if _cf_get "$referer"; then
+			if _fs_get "$referer"; then
 				fresh=$($HTMLQ --base https://www.apkmirror.com --attribute href "span > a[rel = nofollow]" <<<"$html" | head -1)
 				[ -n "$fresh" ] && url=$fresh
 			fi

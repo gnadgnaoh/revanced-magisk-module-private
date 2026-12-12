@@ -12,9 +12,10 @@ Everything of Xessex is in `xessex/`. All other files are the files of
 - `config.toml` – the apps, all with `version = "latest"`, see `fallback.sh`.
   `googleplay-dlurl` (package name) comes before `apkmirror_cf-dlurl`.
 - `patches-*.mpp` – exactly one Xessex patches file; `check.yml` replaces it with a new release.
-- `cf_bypass.sh` – APKMirror through FlareSolverr (60 seconds a challenge; the 15 seconds of
-  FiorenMas failed every time), then CloudflareBypassForScraping. Downloads send
-  the page as referer, are checked to be archives, and are retried with a new challenge.
+- `cf_bypass.sh` – APKMirror through FlareSolverr, written after the build logs: one browser session,
+  warmed up by `build.yml`; pages are fetched with the cookies of the last challenge, and FlareSolverr
+  is asked only when Cloudflare asks again; downloads are checked to be archives and retried with a
+  new challenge. CloudflareBypassForScraping was dropped: every download with its cookies was blocked.
 - `googleplay/` – Google Play downloads (`ggplay_dl.py` from FiorenMas, rewritten from Aurora Store,
   anonymous Aurora dispenser accounts, device profile of a Pixel 9a arm64), through Cloudflare WARP
   (usque, started in `build.yml`), because the dispenser blocks the IPs of GitHub. Used when Google

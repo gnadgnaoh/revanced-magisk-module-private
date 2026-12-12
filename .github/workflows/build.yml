@@ -143,29 +143,24 @@ jobs:
           "$RUNNER_TEMP/googleplay/bin/python" -c "import google.protobuf, requests; print('protobuf', google.protobuf.__version__)"
           echo "GP_PYTHON=$RUNNER_TEMP/googleplay/bin/python" >> "$GITHUB_ENV"
 
+      # APKMirror is only used for lower versions (xessex/fallback.sh). FlareSolverr keeps one browser,
+      # warmed up here: the first challenge of a new browser takes the longest.
       - name: Start FlareSolverr
+        if: ${{ env.APK_SOURCE != 'googleplay' }}
         run: |
           docker run -d --name flaresolverr -p 8191:8191 ghcr.io/flaresolverr/flaresolverr:latest
-          echo "[*] Waiting for FlareSolverr to start..."
           for i in $(seq 1 30); do
-            if curl -s http://localhost:8191/ > /dev/null 2>&1; then
-              echo "[+] FlareSolverr is ready."
-              break
-            fi
+            curl -s http://localhost:8191/ > /dev/null 2>&1 && break
             sleep 2
           done
-
-      - name: Start CloudflareBypassForScraping
-        run: |
-          docker run -d --name cloudflarebypass -p 8000:8000 ghcr.io/sarperavci/cloudflarebypassforscraping:latest
-          echo "[*] Waiting for CloudflareBypassForScraping to start..."
-          for i in $(seq 1 30); do
-            if curl -s http://localhost:8000/ > /dev/null 2>&1; then
-              echo "[+] CloudflareBypassForScraping is ready."
-              break
-            fi
-            sleep 2
-          done
+          # In the background, so the build does not wait for it.
+          (
+            curl -s --max-time 60 -X POST http://localhost:8191/v1 -H 'Content-Type: application/json' \
+              -d '{"cmd":"sessions.create","session":"rvmm"}'
+            curl -s --max-time 150 -X POST http://localhost:8191/v1 -H 'Content-Type: application/json' \
+              -d '{"cmd":"request.get","url":"https://www.apkmirror.com/","session":"rvmm","maxTimeout":120000}' \
+              | jq -c '{status, message, cookies: (.solution.cookies // [] | map(.name))}'
+          ) > "$RUNNER_TEMP/flaresolverr-warmup.log" 2>&1 &
 
       # Drop exactly one patches-<version>.mpp into xessex/ to update the patches.
       - name: Use local Xessex patches
