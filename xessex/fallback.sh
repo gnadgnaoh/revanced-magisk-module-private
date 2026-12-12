@@ -117,7 +117,8 @@ build_rv() {
 	fi
 
 	# Then APKMirror, below the lowest version tried.
-	lowest=${tried[${#tried[@]}-1]:-}
+	lowest=""
+	[ ${#tried[@]} -gt 0 ] && lowest=${tried[${#tried[@]}-1]}
 	for v in $(_xs_apkmirror_versions args "$lowest"); do
 		[ ${#tried[@]} -ge "$max" ] && break
 		pr "Building '${_xs_table}' from ${v} (APKMirror)"
