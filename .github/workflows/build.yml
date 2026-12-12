@@ -87,7 +87,8 @@ jobs:
         run: |
           expected=$(grep -cE '^\[[A-Za-z0-9_-]+\]' xessex/config.toml)
           for attempt in 1 2 3; do
-            rm -rf build build.md
+            # A new attempt starts again with FlareSolverr and fresh Cloudflare cookies.
+            rm -rf build build.md temp/cf-state
             ./build.sh xessex/config.toml 2>&1 | tee build.log || true
             shopt -s nullglob; apks=(build/*.apk); shopt -u nullglob
             echo "Attempt $attempt: ${#apks[@]} of $expected apps built"
