@@ -59,7 +59,8 @@ jobs:
           if [ ${#files[@]} -ne 1 ]; then echo "::error::Put exactly one patches-*.mpp in xessex/"; exit 1; fi
           ver=$(basename "${files[0]}" .mpp); ver=${ver#patches-}
           echo "Patches version: $ver"
-          sed -i "s/^patches-version = .*/patches-version = \"v$ver\"/" xessex/config.toml
+          # Only the pinned versions, the tables of the Xessex patches; "latest" of other patches stays.
+          sed -i "s/^patches-version = \"v[0-9][^\"]*\"/patches-version = \"v$ver\"/" xessex/config.toml
           mkdir -p temp/gnadgnaoh-rv
           cp "${files[0]}" temp/gnadgnaoh-rv/
 
