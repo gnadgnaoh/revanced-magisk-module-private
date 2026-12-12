@@ -80,14 +80,22 @@ jobs:
           mkdir -p temp/gnadgnaoh-rv
           cp "${files[0]}" temp/gnadgnaoh-rv/
 
+      # Releases only hold all the apps: a release without one breaks updating it in Obtainium.
+      # A download can fail when Cloudflare blocks it, so a build with an app missing runs again;
+      # downloaded apps stay in temp/ and are not downloaded again.
       - name: Build APKs
         run: |
-          ./build.sh xessex/config.toml 2>&1 | tee build.log
-          # Releases only hold all the apps: a release without one breaks updating it.
-          if grep -q "Building '.*' failed" build.log; then
-            echo "::error::An app failed to build"
-            exit 1
-          fi
+          expected=$(grep -cE '^\[[A-Za-z0-9_-]+\]' xessex/config.toml)
+          for attempt in 1 2 3; do
+            rm -rf build build.md
+            ./build.sh xessex/config.toml 2>&1 | tee build.log || true
+            shopt -s nullglob; apks=(build/*.apk); shopt -u nullglob
+            echo "Attempt $attempt: ${#apks[@]} of $expected apps built"
+            [ ${#apks[@]} -ge "$expected" ] && exit 0
+            echo "::warning::Attempt $attempt built ${#apks[@]} of $expected apps, building again"
+          done
+          echo "::error::Only ${#apks[@]} of $expected apps were built, nothing is released"
+          exit 1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
