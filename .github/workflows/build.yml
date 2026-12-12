@@ -1,7 +1,8 @@
-name: Xessex test build
+name: Build Xessex APKs
 on:
   push:
-    branches: [claude/xessex-test-build]
+    branches: [main]
+    paths: ['xessex/**', '.github/workflows/build.yml', 'build.sh', 'utils.sh']
   workflow_dispatch:
 
 jobs:
@@ -48,10 +49,17 @@ jobs:
             sleep 2
           done
 
+      # Drop exactly one patches-<version>.mpp into xessex/ to update the patches.
       - name: Use local Xessex patches
         run: |
+          shopt -s nullglob
+          files=(xessex/patches-*.mpp)
+          if [ ${#files[@]} -ne 1 ]; then echo "::error::Put exactly one patches-*.mpp in xessex/"; exit 1; fi
+          ver=$(basename "${files[0]}" .mpp); ver=${ver#patches-}
+          echo "Patches version: $ver"
+          sed -i "s/^patches-version = .*/patches-version = \"v$ver\"/" xessex/config.toml
           mkdir -p temp/gnadgnaoh-rv
-          cp xessex/patches-2.5.0-xessex.4.mpp temp/gnadgnaoh-rv/
+          cp "${files[0]}" temp/gnadgnaoh-rv/
 
       - name: Build APKs
         run: ./build.sh xessex/config.toml
@@ -62,14 +70,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: xessex-test-apks
+          name: xessex-apks
+          retention-days: 14
           path: |
             build/*
             build.md
-
-      - name: Upload stock APKs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: stock-apks
-          path: temp/com.google.android.*.apk
