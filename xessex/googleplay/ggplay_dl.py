@@ -25,6 +25,11 @@ import urllib3.util.connection as _urllib3_connection
 # GitHub runners have no IPv6 route: a download host reached over IPv6 failed with
 # "Network is unreachable". Only IPv4 is used.
 _urllib3_connection.HAS_IPV6 = False
+
+# Fail fast, as a failed patch does: 10 s to connect, and a download that sends nothing for
+# 30 s is stopped. googleplay.sh tries again at once, 3 times, then takes APKMirror.
+API_TIMEOUT = (10, 30)
+DOWNLOAD_TIMEOUT = (10, 30)
 from google.protobuf import descriptor as _descriptor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -320,7 +325,7 @@ class GooglePlaySession:
         headers["Content-Type"] = "application/x-protobuffer"
         headers["Host"] = "android.clients.google.com"
 
-        resp = self.session.post(URL_CHECK_IN, data=request_bytes, headers=headers, timeout=30)
+        resp = self.session.post(URL_CHECK_IN, data=request_bytes, headers=headers, timeout=API_TIMEOUT)
         resp.raise_for_status()
 
         response = AndroidCheckinResponse()
@@ -336,7 +341,7 @@ class GooglePlaySession:
         headers = self._get_default_headers()
         headers["Content-Type"] = "application/x-protobuffer"
 
-        resp = self.session.post(URL_UPLOAD_DEVICE_CONFIG, data=request_bytes, headers=headers, timeout=30)
+        resp = self.session.post(URL_UPLOAD_DEVICE_CONFIG, data=request_bytes, headers=headers, timeout=API_TIMEOUT)
         resp.raise_for_status()
 
         wrapper = ResponseWrapper()
@@ -355,7 +360,7 @@ class GooglePlaySession:
         headers["app"] = "com.google.android.gms"
         params = self._get_token_params()
 
-        resp = self.session.post(URL_AUTH, data=params, headers=headers, timeout=30)
+        resp = self.session.post(URL_AUTH, data=params, headers=headers, timeout=API_TIMEOUT)
         resp.raise_for_status()
 
         response_text = resp.text
@@ -382,7 +387,7 @@ class GooglePlaySession:
         headers = self._get_default_headers()
         params = {"doc": package_name}
 
-        resp = self.session.get(URL_DETAILS, params=params, headers=headers, timeout=30)
+        resp = self.session.get(URL_DETAILS, params=params, headers=headers, timeout=API_TIMEOUT)
         resp.raise_for_status()
 
         wrapper = ResponseWrapper()
@@ -419,7 +424,7 @@ class GooglePlaySession:
             acquire_bytes = build_acquire_request(package_name, version_code, offer_type)
             headers = self._get_default_headers()
             headers["Content-Type"] = "application/x-protobuf"
-            self.session.post(URL_ACQUIRE, data=acquire_bytes, headers=headers, timeout=30)
+            self.session.post(URL_ACQUIRE, data=acquire_bytes, headers=headers, timeout=API_TIMEOUT)
         except Exception:
             print("[!] Acquire failed (non-critical), continuing...", file=sys.stderr)
 
@@ -429,7 +434,7 @@ class GooglePlaySession:
             "doc": package_name,
             "vc": str(version_code),
         }
-        resp = self.session.post(URL_PURCHASE, params=params, headers=headers, timeout=30)
+        resp = self.session.post(URL_PURCHASE, params=params, headers=headers, timeout=API_TIMEOUT)
         resp.raise_for_status()
 
         wrapper = ResponseWrapper()
@@ -451,7 +456,7 @@ class GooglePlaySession:
             "vc": str(version_code),
             "dtok": delivery_token,
         }
-        resp = self.session.get(URL_DELIVERY, params=params, headers=headers, timeout=30)
+        resp = self.session.get(URL_DELIVERY, params=params, headers=headers, timeout=API_TIMEOUT)
         resp.raise_for_status()
 
         wrapper = ResponseWrapper()
@@ -545,7 +550,7 @@ class GooglePlaySession:
             raise Exception(f"Signing in to Google Play failed ({type(e).__name__}: {str(e)[:200]})") from None
 
     def _download_file(self, url, dest):
-        resp = self.session.get(url, stream=True, timeout=120)
+        resp = self.session.get(url, stream=True, timeout=DOWNLOAD_TIMEOUT)
         resp.raise_for_status()
         sha256_hash = hashlib.sha256()
         total = 0
@@ -614,7 +619,7 @@ class GooglePlaySession:
             return output_path
 
         print(f"[+] Downloading APK to {output_path}...", file=sys.stderr)
-        resp = self.session.get(download_url, stream=True, timeout=120)
+        resp = self.session.get(download_url, stream=True, timeout=DOWNLOAD_TIMEOUT)
         resp.raise_for_status()
 
         sha256_hash = hashlib.sha256()

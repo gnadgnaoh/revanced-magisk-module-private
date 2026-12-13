@@ -32,8 +32,8 @@ _gp_fetch() {
 	rm -f "$zip" "$json"
 	for attempt in 1 2 3; do
 		# With GP_EMAIL and GP_AAS_TOKEN (secrets), all downloads of the build share one session.
-		# At most 10 minutes: a download that stops sending would else wait for ever.
-		if out=$(GP_SESSION_CACHE="$_GP_DIR/session.json" timeout -k 10 600 \
+		# At most 5 minutes in all (ggplay_dl.py stops a download that sends nothing for 30 s).
+		if out=$(GP_SESSION_CACHE="$_GP_DIR/session.json" timeout -k 5 300 \
 			"${GP_PYTHON:-python3}" "${CWD:-$(pwd)}/xessex/googleplay/ggplay_dl.py" "${args[@]}" 2>"$log"); then
 			grep '^{' <<<"$out" | tail -1 >"$json"
 			if [ "$(jq -r '.success // false' "$json")" = true ]; then
@@ -46,8 +46,9 @@ _gp_fetch() {
 		tail -5 "$log" >&2
 		# The session of the build may have expired: the next attempt signs in again.
 		rm -f "$zip" "$json" "$_GP_DIR/session.json"
-		sleep 10
+		sleep 2
 	done
+	wpr "Google Play failed 3 times: APKMirror from now on in this build"
 	touch "$_GP_DIR/failed"
 	return 1
 }
