@@ -538,9 +538,11 @@ class GooglePlaySession:
         """Registers a new device (checkin and device config) and writes it to path."""
         self.step2_checkin()
         self.step4_generate_token()
-        self.step3_upload_device_config()
-        if not self.device_config_token:
-            raise Exception("No device config token")
+        try:
+            self.step3_upload_device_config()
+        except Exception as e:
+            # As in build_own_session: Google Play also serves the apps without it.
+            print(f"[!] Device config upload failed: {e}", file=sys.stderr)
         with open(path, "w") as f:
             json.dump({k: getattr(self, k) for k in self._DEVICE}, f, indent=1)
             f.write("\n")
