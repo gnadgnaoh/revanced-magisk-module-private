@@ -1,0 +1,38 @@
+name: New Google Play device
+
+# Registers one device for Google Play with the own Google account (secrets GP_EMAIL and
+# GP_AAS_TOKEN) and commits it as xessex/googleplay/device.json. Every build and every check
+# then uses this device, as Aurora Store uses the one phone: Google Play serves them all the same
+# version, and the account does not get a new device for every run.
+# Run it again only when the builds say "The fixed device failed".
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  device:
+    name: Register the device
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Register
+        env:
+          GP_EMAIL: ${{ secrets.GP_EMAIL }}
+          GP_AAS_TOKEN: ${{ secrets.GP_AAS_TOKEN }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/googleplay"
+          "$RUNNER_TEMP/googleplay/bin/pip" install --quiet -r xessex/googleplay/requirements.txt
+          "$RUNNER_TEMP/googleplay/bin/python" xessex/googleplay/ggplay_dl.py --new-device xessex/googleplay/device.json
+
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add xessex/googleplay/device.json
+          git commit -m "New Google Play device [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main

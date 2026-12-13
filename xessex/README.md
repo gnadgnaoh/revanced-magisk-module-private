@@ -55,7 +55,13 @@ If upstream changes break the build, nothing is committed or released and GitHub
 
 With the secrets `GP_EMAIL` (the address) and `GP_AAS_TOKEN` (its AAS token, `aas_et/...`),
 `googleplay/ggplay_dl.py` signs in with that account (without them Google Play is skipped):
-one device per build, kept in `temp/googleplay/session.json` for all downloads of the build.
+on one fixed device, `googleplay/device.json`
+(as Aurora Store uses one phone), so Google Play serves every build and check the same version and the
+account does not get a new device per run. The workflow "New Google Play device" (`google-device.yml`)
+registers it; run it again when a build log says "The fixed device failed" (that run then uses a new
+device of its own). The session is kept in `temp/googleplay/session.json` for all downloads of the build.
+The highest version code Google Play ever served (without betas, `versions.txt`) is built, so a
+release never goes back to a lower version.
 If signing in fails, APKMirror is used. `check.yml` also asks Google Play every hour for new app
 versions with it. To get the AAS token:
 

@@ -29,6 +29,8 @@ _urllib3_connection.HAS_IPV6 = False
 # Fail fast, as a failed patch does: 10 s to connect, and a download that sends nothing for
 # 30 s is stopped. googleplay.sh tries again at once, 3 times, then takes APKMirror.
 API_TIMEOUT = (10, 30)
+# The fixed device (see build_own_session), written by: ggplay_dl.py --new-device
+DEVICE_FILE = os.environ.get("GP_DEVICE_FILE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "device.json")
 DOWNLOAD_TIMEOUT = (10, 30)
 from google.protobuf import descriptor as _descriptor
 
@@ -518,16 +520,55 @@ class GooglePlaySession:
         with os.fdopen(fd, "w") as f:
             json.dump({k: getattr(self, k) for k in self._CACHED}, f)
 
+    _DEVICE = ("gsf_id", "device_checkin_consistency_token", "device_config_token")
+
+    def _load_device(self, path):
+        try:
+            with open(path) as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return False
+        if not data.get("gsf_id"):
+            return False
+        for k in self._DEVICE:
+            setattr(self, k, data.get(k))
+        return True
+
+    def new_device(self, path):
+        """Registers a new device (checkin and device config) and writes it to path."""
+        self.step2_checkin()
+        self.step4_generate_token()
+        self.step3_upload_device_config()
+        if not self.device_config_token:
+            raise Exception("No device config token")
+        with open(path, "w") as f:
+            json.dump({k: getattr(self, k) for k in self._DEVICE}, f, indent=1)
+            f.write("\n")
+        print(f"[+] New device {self.gsf_id} written to {path}", file=sys.stderr)
+
     def build_own_session(self, email, aas_token, cache=None):
         """
-        Signs in with an own Google account (GP_EMAIL and its AAS token GP_AAS_TOKEN).
-        One device is registered per build and kept in the cache file for the other downloads.
+        Signs in with an own Google account (GP_EMAIL and its AAS token GP_AAS_TOKEN), on the fixed
+        device of the repository (device.json, like the one phone of Aurora Store): Google Play then
+        serves the same version to every build and check, as to a phone. Without device.json, one
+        device is registered per build. The session is kept in the cache file for the other downloads.
         """
         self.email = email
         self.aas_token = aas_token
         if cache and self._load_session(cache):
             print("[+] Using the Google Play session of this build", file=sys.stderr)
             return
+        if self._load_device(DEVICE_FILE):
+            try:
+                self.step4_generate_token()
+                if cache:
+                    self._save_session(cache)
+                print(f"[+] Signed in with the own Google account on the fixed device {self.gsf_id}", file=sys.stderr)
+                return
+            except Exception as e:
+                print(f"[!] The fixed device failed ({type(e).__name__}), registering a new one for this run", file=sys.stderr)
+                for k in self._DEVICE:
+                    setattr(self, k, None)
         self.step2_checkin()
         self.step4_generate_token()
         try:
@@ -678,6 +719,15 @@ def check_versions(packages):
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "--check":
         sys.exit(check_versions(sys.argv[2:]))
+    if len(sys.argv) > 1 and sys.argv[1] == "--new-device":
+        email = os.environ.get("GP_EMAIL", "").strip()
+        aas_token = os.environ.get("GP_AAS_TOKEN", "").strip()
+        if not email or not aas_token:
+            sys.exit("No Google account: GP_EMAIL and GP_AAS_TOKEN")
+        session = GooglePlaySession()
+        session.email, session.aas_token = email, aas_token
+        session.new_device(sys.argv[2] if len(sys.argv) > 2 else DEVICE_FILE)
+        sys.exit(0)
 
     parser = argparse.ArgumentParser(description="Download APK from Google Play Store")
     parser.add_argument("package_name", help="Android package name (e.g., com.android.chrome)")
