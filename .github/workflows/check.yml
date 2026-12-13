@@ -1,7 +1,7 @@
 name: Check new patches
 
-# Every hour: look for a new Xessex patches release and a new De-Vanced release for
-# Google Photos. Only then is build.yml called, so a new patches release is built within an hour.
+# Every hour: look for a new Xessex patches release (YouTube, YouTube Music and Google Photos).
+# Only then is build.yml called, so a new patches release is built within an hour.
 # Changes of j-hc are taken by sync-upstream.yml, so a broken upstream never holds new patches back.
 on:
   schedule:
@@ -59,14 +59,6 @@ jobs:
               git push origin HEAD:main
               changed=true
             fi
-          fi
-
-          devanced=$(gh api repos/RookieEnough/De-Vanced/releases/latest --jq .tag_name || true)
-          last=$(gh release view --repo "${{ github.repository }}" --json body --jq .body 2>/dev/null \
-            | grep -o 'devanced:[^ >]*' | cut -d: -f2 || true)
-          if [ -n "$devanced" ] && [ "$devanced" != "$last" ]; then
-            echo "New Google Photos patches: De-Vanced $devanced (last build: ${last:-none})"
-            changed=true
           fi
 
           echo "changed=$changed" >> "$GITHUB_OUTPUT"

@@ -294,14 +294,13 @@ jobs:
           apks=(build/*.apk)
           if [ ${#apks[@]} -eq 0 ]; then echo "::error::No APK was built"; exit 1; fi
           patches=(xessex/patches-*.mpp)
-          devanced=$(gh api repos/RookieEnough/De-Vanced/releases/latest --jq .tag_name 2>/dev/null || true)
-          sig=$( (printf '%s\n' "${apks[@]##*/}"; basename "${patches[0]}"; echo "$devanced") | sort | sha256sum | cut -c1-16)
+          sig=$( (printf '%s\n' "${apks[@]##*/}"; basename "${patches[0]}") | sort | sha256sum | cut -c1-16)
           last=$(gh release view --json body --jq .body 2>/dev/null | grep -o 'build-sig:[0-9a-f]*' | cut -d: -f2 || true)
           if [ "$sig" = "$last" ] && [ "$FORCE" != "true" ]; then
             echo "Nothing changed since the last release."
             exit 0
           fi
-          { cat build/notes-*.md; echo; echo "Patches: $(basename "${patches[0]}")"; echo "Google Photos patches: De-Vanced $devanced"; echo; echo "<!-- build-sig:$sig -->"; echo "<!-- devanced:$devanced -->"; } > notes.md
+          { cat build/notes-*.md; echo; echo "Patches: $(basename "${patches[0]}")"; echo; echo "<!-- build-sig:$sig -->"; } > notes.md
           tag="build-$(date -u +%Y%m%d%H%M)"
           # Creating a release was refused once in a while (HTTP 403), and worked again a little later.
           for attempt in 1 2 3 4; do

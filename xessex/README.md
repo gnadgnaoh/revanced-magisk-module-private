@@ -1,7 +1,7 @@
 # Xessex APK builds (private)
 
 Builds YouTube, YouTube Music and Google Photos APKs with the Xessex patches
-(`gnadgnaoh/morphe-patches-private`) and De-Vanced, and releases them in this private
+(`gnadgnaoh/morphe-patches-private`), and releases them in this private
 repository for Obtainium. This file is written so any person or AI tool can maintain the repo.
 
 ## Layout
@@ -32,8 +32,8 @@ Everything of Xessex is in `xessex/`. All other files are the files of
 
 ## Workflows (`.github/workflows/`, never synced)
 
-- `check.yml` – daily 03:17 UTC, or manually. Looks for a new `.mpp` release of the patches
-  repository (needs the secret `PATCHES_TOKEN`, Contents: Read on it) and a new De-Vanced release.
+- `check.yml` – every hour at :17, or manually. Looks for a new `.mpp` release of the patches
+  repository (needs the secret `PATCHES_TOKEN`, Contents: Read on it).
   Calls `build.yml` only when anything is new.
 - `sync-upstream.yml` – daily 04:47 UTC, or manually. Compares with j-hc and calls `build.yml`
   with `sync` only when j-hc changed. Separate from `check.yml`, so a broken upstream never holds
