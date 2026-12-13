@@ -68,3 +68,46 @@ versions with it. To get the AAS token:
      `python3 -c "import gpsoauth; print(gpsoauth.exchange_token('EMAIL', 'OAUTH_TOKEN', '0123456789abcdef')['Token'])"`
 3. Add the `aas_et/...` value as the secret `GP_AAS_TOKEN`. Never put it in a file or a chat.
    Then delete the artifact `aas-token` and the secret `GP_OAUTH_TOKEN`.
+
+## Secrets (Settings → Secrets and variables → Actions)
+
+| Secret | Used by | What |
+|---|---|---|
+| `PATCHES_TOKEN` | `check.yml`, `build.yml` | GitHub token, Contents: Read on `morphe-patches-private` (patches and `.mpp`). Renew before it expires. |
+| `GP_EMAIL` | `build.yml`, `check.yml`, `google-token.yml` | Address of the Google account. |
+| `GP_AAS_TOKEN` | `build.yml`, `check.yml` | `aas_et/...` of that account (see above). |
+| `GP_OAUTH_TOKEN` | `google-token.yml` only | Temporary; delete it after getting the AAS token. |
+
+## Apps and releases
+
+| Section of `config.toml` | Package after patching | Release asset |
+|---|---|---|
+| `YouTube-Xessex` | `app.morphe.android.youtube` | `youtube-xessex-morphe-v<ver>-arm64-v8a.apk` |
+| `Music-Xessex` | `app.morphe.android.apps.youtube.music` | `music-xessex-morphe-v<ver>-arm64-v8a.apk` |
+| `GooglePhotos` | `app.morphe.android.apps.photos` | `googlephotos-morphe-v<ver>-arm64-v8a.apk` |
+
+All three need Morphe MicroG (`MorpheApp/MicroG-RE`, package `app.revanced.android.gms`);
+YouTube and Music also use PotHelper (`MorpheApp/PotHelper`) for PoToken. Google Play delivers
+the language splits `config.en` and `config.vi`, so the apps have English and Vietnamese.
+Google Photos uses only `GmsCore support` and `Spoof features` (no settings screen).
+
+Phones update with Obtainium: source GitHub, a token with Contents: Read on this repository
+(set in Obtainium settings), and one app per asset with the filter `^youtube-xessex-.*\.apk$`,
+`^music-xessex-.*\.apk$` or `^googlephotos-.*\.apk$`.
+
+## When something breaks
+
+Nothing needs manual work while these hold; check these first:
+
+- Google Play skipped ("No Google account" / "Signing in to Google Play failed" in the build log):
+  the AAS token is revoked (password changed, account security check). Get a new one (above).
+  Builds still work from APKMirror meanwhile.
+- `check.yml` fails at the patches step: `PATCHES_TOKEN` expired.
+- A patch fails on a new app version: `fallback.sh` builds the next lower version, so the release
+  keeps working; fix the patch in the patches repository and the next check takes it.
+- Photos logs out after a force close again: the login patch of the patches repository
+  (`googlephotos/misc/login`) relies on obfuscated method names; check them on the new version.
+- Crashes about missing resources or native libraries: the split merge (`merge_splits`, the split
+  entries in `ggplay_dl.py` must end in `.apk`).
+- Actions minutes: the hourly check costs about 1 minute per run; change the cron of `check.yml`
+  for fewer runs.
