@@ -62,8 +62,8 @@ on one fixed device, `googleplay/device.json`
 account does not get a new device per run. The workflow "New Google Play device" (`google-device.yml`)
 registers it; run it again when a build log says "The fixed device failed" (that run then uses a new
 device of its own). The session is kept in `temp/googleplay/session.json` for all downloads of the build.
-The highest version code Google Play ever served (without betas, `versions.txt`) is built, so a
-release never goes back to a lower version.
+The version Google Play serves to that device is built, as a phone would get it (a version code
+served to another device can be refused with AppNotSupported).
 If signing in fails, APKMirror is used. `check.yml` also asks Google Play every hour for new app
 versions with it. To get the AAS token:
 
