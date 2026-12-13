@@ -13,7 +13,7 @@ Everything of Xessex is in `xessex/`. All other files are the files of
   `googleplay-dlurl` (package name) comes before `apkmirror_cf-dlurl`.
 - `patches-*.mpp` – exactly one Xessex patches file; `check.yml` replaces it with a new release.
 - `cf_bypass.sh` – APKMirror through FlareSolverr, written after the build logs: one browser session,
-  warmed up by `build.yml`; pages are fetched with the cookies of the last challenge, and FlareSolverr
+  started (Docker) only the first time APKMirror is needed, i.e. after Google Play failed; pages are fetched with the cookies of the last challenge, and FlareSolverr
   is asked only when Cloudflare asks again; downloads are checked to be archives and retried with a
   new challenge. CloudflareBypassForScraping was dropped: every download with its cookies was blocked.
 - `googleplay/` – Google Play downloads (`ggplay_dl.py` from FiorenMas, rewritten from Aurora Store),

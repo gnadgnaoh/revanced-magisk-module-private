@@ -121,27 +121,8 @@ jobs:
           "$RUNNER_TEMP/googleplay/bin/python" -c "import google.protobuf, requests; print('protobuf', google.protobuf.__version__)"
           echo "GP_PYTHON=$RUNNER_TEMP/googleplay/bin/python" >> "$GITHUB_ENV"
 
-      # APKMirror is only used for lower versions (xessex/fallback.sh). FlareSolverr keeps one browser,
-      # warmed up here: the first challenge of a new browser takes the longest.
-      # Not needed when Google Play works, so a failure here does not stop the build.
-      - name: Start FlareSolverr
-        if: ${{ env.APK_SOURCE != 'googleplay' }}
-        continue-on-error: true
-        run: |
-          for i in 1 2 3; do docker pull -q ghcr.io/flaresolverr/flaresolverr:latest && break; sleep 10; done
-          docker run -d --name flaresolverr -p 8191:8191 ghcr.io/flaresolverr/flaresolverr:latest
-          for i in $(seq 1 30); do
-            curl -s http://localhost:8191/ > /dev/null 2>&1 && break
-            sleep 2
-          done
-          # In the background, so the build does not wait for it.
-          (
-            curl -s --max-time 60 -X POST http://localhost:8191/v1 -H 'Content-Type: application/json' \
-              -d '{"cmd":"sessions.create","session":"rvmm"}'
-            curl -s --max-time 150 -X POST http://localhost:8191/v1 -H 'Content-Type: application/json' \
-              -d '{"cmd":"request.get","url":"https://www.apkmirror.com/","session":"rvmm","maxTimeout":120000}' \
-              | jq -c '{status, message, cookies: (.solution.cookies // [] | map(.name))}'
-          ) > "$RUNNER_TEMP/flaresolverr-warmup.log" 2>&1 &
+      # FlareSolverr (APKMirror through Cloudflare) is started by xessex/cf_bypass.sh only when
+      # APKMirror is needed, i.e. after Google Play failed: no time is spent on it otherwise.
 
       # Drop exactly one patches-<version>.mpp into xessex/ to update the patches.
       - name: Use local Xessex patches
