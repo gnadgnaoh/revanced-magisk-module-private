@@ -54,7 +54,7 @@ Worker `gh-dispatch` (Cron Triggers `23 * * * *`, `45 9 * * *`, `5 */6 * * *`) t
 `GITHUB_TOKEN` is a fine-grained token with Actions: Read and write on both repositories; when
 it expires, make a new one and replace the secret in the Worker. The `schedule` lines stay as a
 backup: `concurrency` queues a second run, which then finds nothing new. Keep the Worker's cron
-strings equal to the keys of `JOBS` in its code when changing a time.
+strings equal to the keys of `JOBS` in its code (copy: `xessex/cf-worker.js`) when changing a time.
 
 ## Sync with j-hc
 
