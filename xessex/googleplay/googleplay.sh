@@ -57,6 +57,25 @@ get_googleplay_resp() {
 	__GP_VER__=$(jq -r '.versionName // empty' "$json")
 	[ -n "$__GP_VER__" ] || return 1
 	pr "Google Play has $1 $__GP_VER__"
+	# A new version reaches devices step by step, and every build is a new device: Google Play can serve
+	# a lower version than it served before. The highest version code it served is taken instead, so a
+	# release never goes back. Versions of a beta (a name with -BETA) are left out.
+	local served best
+	served=$(jq -r '.versionCode // 0' "$json")
+	best=$(googleplay_newest_version "$1")
+	if [ -n "$best" ] && [ "${best%% *}" -gt "$served" ]; then
+		pr "Google Play served $1 ${best#* } (${best%% *}) before, taking it"
+		googleplay_use_version "$1" "${best%% *}" "${best#* }" || wpr "Google Play failed for ${best#* }, keeping $__GP_VER__"
+	fi
+}
+
+# The highest version code Google Play served for the package, without betas: "<code> <name>".
+googleplay_newest_version() {
+	{
+		[ -f "$_GP_VERSIONS" ] && cat "$_GP_VERSIONS"
+		[ -f "$_GP_DIR/seen.txt" ] && cat "$_GP_DIR/seen.txt"
+	} | awk -v p="$1" '$1 == p && NF >= 3 { n = $3; sub(/-.*/, "", n); if ($3 ~ /-BETA$/) beta[n] = 1; v[$2] = $3 }
+		END { for (c in v) { n = v[c]; sub(/-.*/, "", n); if (!(n in beta)) print c, v[c] } }' | sort -k1,1nr | head -1
 }
 
 # Older versions Google Play served, newest first: "<version code> <version name>", below $2.

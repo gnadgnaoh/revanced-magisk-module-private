@@ -266,9 +266,11 @@ jobs:
           fi
           { cat build/notes-*.md; echo; echo "Patches: $(basename "${patches[0]}")"; echo; echo "<!-- build-sig:$sig -->"; } > notes.md
           tag="build-$(date -u +%Y%m%d%H%M)"
-          # Creating a release was refused once in a while (HTTP 403), and worked again a little later.
+          # The tag is made on the newest commit of main: GitHub refuses (HTTP 403) a tag on an older commit
+          # when a workflow file changed on main since, as the token of the workflow may not change workflows.
           for attempt in 1 2 3 4; do
-            gh release create "$tag" "${apks[@]}" --title "$tag" --notes-file notes.md --target "$(git rev-parse HEAD)" && break
+            git fetch -q origin main
+            gh release create "$tag" "${apks[@]}" --title "$tag" --notes-file notes.md --target "$(git rev-parse FETCH_HEAD)" && break
             [ "$attempt" = 4 ] && exit 1
             echo "::warning::Creating the release failed, trying again"
             sleep 30
