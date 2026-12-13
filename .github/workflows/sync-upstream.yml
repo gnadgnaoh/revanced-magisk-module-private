@@ -5,7 +5,7 @@ name: Sync j-hc upstream
 # Only when j-hc changed is build.yml called; it commits the files only when all apps were built.
 on:
   schedule:
-    - cron: "45 9 * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 concurrency:
