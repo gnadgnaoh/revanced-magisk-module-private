@@ -69,7 +69,7 @@ DEVICE_PROPERTIES = {
     "Screen.Height": "2424",
     "Platforms": "arm64-v8a",
     "Features": "android.hardware.bluetooth,android.hardware.camera,android.hardware.location,android.hardware.microphone,android.hardware.nfc,android.hardware.screen.landscape,android.hardware.screen.portrait,android.hardware.telephony,android.hardware.touchscreen,android.hardware.wifi",
-    "Locales": "en_US",
+    "Locales": "en_US,vi_VN",
     "SharedLibraries": "",
     "TouchScreen": "3",
     "Keyboard": "1",
@@ -298,7 +298,7 @@ class GooglePlaySession:
             "X-DFE-Content-Filters": "",
             "X-Limit-Ad-Tracking-Enabled": "false",
             "X-Ad-Id": "",
-            "X-DFE-UserLanguages": "en_US",
+            "X-DFE-UserLanguages": "en_US,vi_VN",
             "X-DFE-Request-Params": "timeoutMs=4000",
         }
         if self.device_checkin_consistency_token:
