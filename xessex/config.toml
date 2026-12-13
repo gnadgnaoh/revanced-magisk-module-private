@@ -32,7 +32,7 @@ apkmirror_cf-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube-music"
 [GooglePhotos]
 build-mode = "apk"
 exclusive-patches = true
-included-patches = "'GmsCore support' 'Spoof features'"
+included-patches = "'Spoof features'"
 excluded-patches = ""
 version = "latest"
 patches-version = "v2.6.0-dev.11-x202612130844"

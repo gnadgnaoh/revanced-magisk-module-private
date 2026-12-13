@@ -24,10 +24,16 @@ _gp_fetch() {
 	fi
 	[ -n "$code" ] && args+=(--version-code "$code")
 	mkdir -p "$_GP_DIR"
+	# Google Play failed before in this build: the next source at once, without trying it again.
+	if [ -f "$_GP_DIR/failed" ]; then
+		wpr "Google Play failed before in this build: skipped"
+		return 1
+	fi
 	rm -f "$zip" "$json"
 	for attempt in 1 2 3; do
 		# With GP_EMAIL and GP_AAS_TOKEN (secrets), all downloads of the build share one session.
-		if out=$(GP_SESSION_CACHE="$_GP_DIR/session.json" \
+		# At most 10 minutes: a download that stops sending would else wait for ever.
+		if out=$(GP_SESSION_CACHE="$_GP_DIR/session.json" timeout -k 10 600 \
 			"${GP_PYTHON:-python3}" "${CWD:-$(pwd)}/xessex/googleplay/ggplay_dl.py" "${args[@]}" 2>"$log"); then
 			grep '^{' <<<"$out" | tail -1 >"$json"
 			if [ "$(jq -r '.success // false' "$json")" = true ]; then
@@ -42,6 +48,7 @@ _gp_fetch() {
 		rm -f "$zip" "$json" "$_GP_DIR/session.json"
 		sleep 10
 	done
+	touch "$_GP_DIR/failed"
 	return 1
 }
 

@@ -20,6 +20,11 @@ import time
 import base64
 
 import requests
+import urllib3.util.connection as _urllib3_connection
+
+# GitHub runners have no IPv6 route: a download host reached over IPv6 failed with
+# "Network is unreachable". Only IPv4 is used.
+_urllib3_connection.HAS_IPV6 = False
 from google.protobuf import descriptor as _descriptor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
