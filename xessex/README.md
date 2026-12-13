@@ -49,3 +49,16 @@ Everything of Xessex is in `xessex/`. All other files are the files of
 upstream deleted, except `.github/`, `xessex/` and the keystores (a new key would change the
 signature of the APKs, and Obtainium could not update the installed apps). No merge, so no conflict.
 If upstream changes break the build, nothing is committed or released and GitHub emails the owner.
+
+## Own Google account for Google Play (optional)
+
+With the secrets `GP_EMAIL` (the address) and `GP_AAS_TOKEN` (its AAS token, `aas_et/...`),
+`googleplay/ggplay_dl.py` signs in with that account instead of the anonymous Aurora accounts:
+one device per build, kept in `temp/googleplay/session.json` for all downloads of the build.
+If signing in fails, it uses an Aurora account. To get the AAS token, on an own computer:
+
+1. Open https://accounts.google.com/EmbeddedSetup, sign in and accept. In the developer tools
+   (Application → Cookies → accounts.google.com) copy the value of the cookie `oauth_token`.
+2. `pip install gpsoauth`, then:
+   `python3 -c "import gpsoauth; print(gpsoauth.exchange_token('EMAIL', 'OAUTH_TOKEN', '0123456789abcdef')['Token'])"`
+3. Add the printed `aas_et/...` value as the secret `GP_AAS_TOKEN`. Never put it in a file or a chat.

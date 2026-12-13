@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Google Play download source, with xessex/googleplay/ggplay_dl.py (from FiorenMas, rewritten from
-# Aurora Store: anonymous accounts of the Aurora dispenser, device profile of a Pixel 9a arm64, at 560 dpi).
+# Aurora Store, device profile of a Pixel 9a arm64). It signs in with the own Google account of the
+# secrets GP_EMAIL and GP_AAS_TOKEN when they are set, else with anonymous accounts of the Aurora dispenser.
 # In the config: googleplay-dlurl = "<package name>". It comes before the other sources.
 #
 # Google Play names only the version it serves now, but delivers older ones by their version code,
@@ -21,17 +22,20 @@ _gp_fetch() {
 	mkdir -p "$_GP_DIR"
 	rm -f "$zip" "$json"
 	for attempt in 1 2 3; do
-		if out=$("${GP_PYTHON:-python3}" "${CWD:-$(pwd)}/xessex/googleplay/ggplay_dl.py" "${args[@]}" 2>"$log"); then
+		# With GP_EMAIL and GP_AAS_TOKEN (secrets), all downloads of the build share one session.
+		if out=$(GP_SESSION_CACHE="$_GP_DIR/session.json" \
+			"${GP_PYTHON:-python3}" "${CWD:-$(pwd)}/xessex/googleplay/ggplay_dl.py" "${args[@]}" 2>"$log"); then
 			grep '^{' <<<"$out" | tail -1 >"$json"
 			if [ "$(jq -r '.success // false' "$json")" = true ]; then
 				# The parts Google Play delivered for the device profile.
-				grep -E 'versionCode=|Split APK|Downloaded (base|split|config)|Downloading split' "$log" | sed 's/^/  /' >&2 || :
+				grep -E 'own Google account|own account failed|session of this build|versionCode=|Split APK|Downloaded (base|split|config)|Downloading split' "$log" | sed 's/^/  /' >&2 || :
 				return 0
 			fi
 		fi
 		wpr "Google Play attempt $attempt/3 failed for $pkg${code:+ ($code)}:"
 		tail -5 "$log" >&2
-		rm -f "$zip" "$json"
+		# The session of the build may have expired: the next attempt signs in again.
+		rm -f "$zip" "$json" "$_GP_DIR/session.json"
 		sleep 10
 	done
 	return 1

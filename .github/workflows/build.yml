@@ -199,6 +199,9 @@ jobs:
           # utils.sh reads GH_TOKEN; without it the GitHub API answers 403 (rate limit).
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Optional: an own Google account for Google Play (see xessex/README.md).
+          GP_EMAIL: ${{ secrets.GP_EMAIL }}
+          GP_AAS_TOKEN: ${{ secrets.GP_AAS_TOKEN }}
           APP: ${{ matrix.app }}
         run: |
           for attempt in 1 2 3; do

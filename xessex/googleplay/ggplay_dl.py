@@ -577,7 +577,58 @@ class GooglePlaySession:
             print(f"[+] Download URL obtained (size={download_size})", file=sys.stderr)
         return download_url, download_size, sha256, splits
 
+    _CACHED = ("gsf_id", "device_checkin_consistency_token", "device_config_token", "auth_token")
+
+    def _load_session(self, path):
+        try:
+            with open(path) as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return False
+        if not all(data.get(k) for k in ("gsf_id", "auth_token")):
+            return False
+        for k in self._CACHED:
+            setattr(self, k, data.get(k))
+        return True
+
+    def _save_session(self, path):
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump({k: getattr(self, k) for k in self._CACHED}, f)
+
+    def build_own_session(self, email, aas_token, cache=None):
+        """
+        Signs in with an own Google account (GP_EMAIL and its AAS token GP_AAS_TOKEN).
+        One device is registered per build and kept in the cache file for the other downloads.
+        """
+        self.email = email
+        self.aas_token = aas_token
+        if cache and self._load_session(cache):
+            print("[+] Using the Google Play session of this build", file=sys.stderr)
+            return
+        self.step2_checkin()
+        self.step4_generate_token()
+        try:
+            self.step3_upload_device_config()
+        except Exception as e:
+            print(f"[!] Device config upload failed: {e}", file=sys.stderr)
+        if cache:
+            self._save_session(cache)
+        print("[+] Signed in with the own Google account", file=sys.stderr)
+
     def build_session(self):
+        email = os.environ.get("GP_EMAIL", "").strip()
+        aas_token = os.environ.get("GP_AAS_TOKEN", "").strip()
+        if email and aas_token:
+            try:
+                self.build_own_session(email, aas_token, os.environ.get("GP_SESSION_CACHE"))
+                return
+            except Exception as e:
+                # Never print the token: only the kind of error.
+                print(f"[!] Signing in with the own account failed ({type(e).__name__}), "
+                      f"using an Aurora account", file=sys.stderr)
+                self.email = self.aas_token = self.gsf_id = self.auth_token = None
+                self.device_checkin_consistency_token = self.device_config_token = None
         self.step1_get_dispenser_credentials()
         self.step2_checkin()
         # Without the device config Google Play picks its default density (xxhdpi)
