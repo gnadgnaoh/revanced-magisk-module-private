@@ -245,7 +245,9 @@ jobs:
       - name: Keep the Google Play versions
         run: |
           f=xessex/googleplay/versions.txt
-          { grep '^#' "$f"; cat "$f" build/gp-seen-*.txt 2>/dev/null | grep -v '^#' | awk 'NF == 3' | sort -u | sort -k1,1 -k3,3V; } > versions.new
+          # Only the 10 newest version codes of each app: xessex/fallback.sh goes down at most 5 versions.
+          { grep '^#' "$f"; cat "$f" build/gp-seen-*.txt 2>/dev/null | grep -v '^#' | awk 'NF == 3' | sort -u \
+            | sort -k1,1 -k2,2nr | awk '++n[$1] <= 10' | sort -k1,1 -k3,3V; } > versions.new
           mv versions.new "$f"
           cat "$f"
           if git diff --quiet -- "$f"; then echo "No new version."; exit 0; fi

@@ -1,4 +1,4 @@
-# Versions Google Play served, kept by the release job of build.yml: <package> <version code> <version name>.
+# Versions Google Play served (the 10 newest of each app), kept by the release job of build.yml: <package> <version code> <version name>.
 # xessex/fallback.sh downloads the older ones from Google Play by their code when the patches fail.
 com.google.android.apps.photos 52801743 8.3.0.1035852144
 com.google.android.apps.photos 52801820 8.3.0.1038276954
