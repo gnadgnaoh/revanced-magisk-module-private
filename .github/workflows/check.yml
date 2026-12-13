@@ -1,7 +1,8 @@
 name: Check new patches
 
-# Every hour: look for a new Xessex patches release (YouTube, YouTube Music and Google Photos).
-# Only then is build.yml called, so a new patches release is built within an hour.
+# Every hour: look for a new Xessex patches release (YouTube, YouTube Music and Google Photos),
+# and for a new version of the apps on Google Play, as the Play Store of a phone does.
+# Only then is build.yml called, so a new patches release or app version is built within an hour.
 # Changes of j-hc are taken by sync-upstream.yml, so a broken upstream never holds new patches back.
 on:
   schedule:
@@ -19,13 +20,46 @@ jobs:
     permissions:
       contents: write
     outputs:
-      changed: ${{ steps.check.outputs.changed }}
+      changed: ${{ steps.check.outputs.changed == 'true' || steps.apps.outputs.changed == 'true' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           ref: main
           fetch-depth: 1
+
+      # Only with the own Google account (secrets GP_EMAIL and GP_AAS_TOKEN): the anonymous Aurora
+      # accounts get different versions (sometimes beta ones) from one hour to the next.
+      # A version is new when Google Play never served it to a build (xessex/googleplay/versions.txt,
+      # kept by build.yml), so a version the patches cannot patch is not built again every hour.
+      - name: Look for new app versions
+        id: apps
+        env:
+          GP_EMAIL: ${{ secrets.GP_EMAIL }}
+          GP_AAS_TOKEN: ${{ secrets.GP_AAS_TOKEN }}
+        run: |
+          if [ -z "$GP_EMAIL" ] || [ -z "$GP_AAS_TOKEN" ]; then
+            echo "No own Google account: app updates are taken with the next build."
+            exit 0
+          fi
+          python3 -m venv "$RUNNER_TEMP/googleplay"
+          "$RUNNER_TEMP/googleplay/bin/pip" install --quiet -r xessex/googleplay/requirements.txt
+          mapfile -t pkgs < <(sed -n 's/^googleplay-dlurl = "\(.*\)"/\1/p' xessex/config.toml)
+          if ! out=$("$RUNNER_TEMP/googleplay/bin/python" xessex/googleplay/ggplay_dl.py --check "${pkgs[@]}" 2>check.log); then
+            echo "::warning::Google Play did not answer for every app"
+            grep -E '^\[[-!]\]' check.log || true
+          fi
+          changed=false
+          while read -r pkg code name; do
+            [ -n "$code" ] || continue
+            if grep -q "^$pkg $code " xessex/googleplay/versions.txt; then
+              echo "$pkg: $name ($code), already built"
+            else
+              echo "$pkg: new version $name ($code)"
+              changed=true
+            fi
+          done <<<"$out"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
 
       # Needs the secret PATCHES_TOKEN: a token that can read gnadgnaoh/morphe-patches-private.
       - name: Look for new patches

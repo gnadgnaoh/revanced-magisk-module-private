@@ -5,7 +5,8 @@
 #
 """
 Usage:
-  python3 ggplay_dl.py <package_name> <output_path> [--dispenser <url>]
+  python3 ggplay_dl.py <package_name> <output_path> [--dispenser <url>] [--version-code <code>]
+  python3 ggplay_dl.py --check <package_name>...   (versions Google Play serves, no download)
 """
 
 import argparse
@@ -746,7 +747,28 @@ class GooglePlaySession:
         return output_path
 
 
+def check_versions(packages):
+    """
+    Prints "<package> <version code> <version name>" of the version Google Play serves now,
+    for each package, without downloading: the update check of .github/workflows/check.yml.
+    """
+    session = GooglePlaySession()
+    session.build_session()
+    failed = False
+    for package in packages:
+        try:
+            version_code, _ = session.step5_get_app_details(package)
+            print(f"{package} {version_code} {session.version_name}")
+        except Exception as e:
+            print(f"[-] {package}: {e}", file=sys.stderr)
+            failed = True
+    return 1 if failed else 0
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--check":
+        sys.exit(check_versions(sys.argv[2:]))
+
     parser = argparse.ArgumentParser(description="Download APK from Google Play Store")
     parser.add_argument("package_name", help="Android package name (e.g., com.android.chrome)")
     parser.add_argument("output_path", help="Output file path for the APK")
