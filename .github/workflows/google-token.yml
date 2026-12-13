@@ -1,0 +1,55 @@
+name: Get Google Play token
+
+# Turns the one-time oauth_token of https://accounts.google.com/EmbeddedSetup (secret GP_OAUTH_TOKEN)
+# into the AAS token of the account (aas_et/...), for the secret GP_AAS_TOKEN of build.yml.
+# The AAS token is only in the artifact "aas-token" (kept 1 day): download it, add it as the secret
+# GP_AAS_TOKEN, then delete the artifact and the secret GP_OAUTH_TOKEN. See xessex/README.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  token:
+    name: Get the AAS token
+    runs-on: ubuntu-latest
+    steps:
+      - name: Exchange the oauth_token
+        env:
+          GP_EMAIL: ${{ secrets.GP_EMAIL }}
+          GP_OAUTH_TOKEN: ${{ secrets.GP_OAUTH_TOKEN }}
+        run: |
+          if [ -z "$GP_EMAIL" ] || [ -z "$GP_OAUTH_TOKEN" ]; then
+            echo "::error::Add the secrets GP_EMAIL and GP_OAUTH_TOKEN first"
+            exit 1
+          fi
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q gpsoauth
+          mkdir -p "$RUNNER_TEMP/out"
+          "$RUNNER_TEMP/venv/bin/python" - <<'EOF'
+          import os, secrets, sys
+          import gpsoauth
+          email = os.environ["GP_EMAIL"].strip()
+          oauth = os.environ["GP_OAUTH_TOKEN"].strip()
+          resp = gpsoauth.exchange_token(email, oauth, secrets.token_hex(8))
+          token = resp.get("Token", "")
+          if not token.startswith("aas_et/"):
+              # Only the error of Google, never a token.
+              print(f"::error::Google did not give an AAS token: {resp.get('Error', 'unknown error')}. "
+                    "The oauth_token works once and for a few minutes: take a new one and run again.")
+              sys.exit(1)
+          print(f"::add-mask::{token}")
+          out = os.path.join(os.environ["RUNNER_TEMP"], "out", "GP_AAS_TOKEN.txt")
+          fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+          with os.fdopen(fd, "w") as f:
+              f.write(token + "\n")
+          print("Got the AAS token: download the artifact aas-token.")
+          EOF
+
+      - name: Keep the AAS token for 1 day
+        uses: actions/upload-artifact@v4
+        with:
+          name: aas-token
+          path: ${{ runner.temp }}/out/GP_AAS_TOKEN.txt
+          retention-days: 1

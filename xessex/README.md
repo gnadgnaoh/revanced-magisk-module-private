@@ -59,6 +59,11 @@ If signing in fails, it uses an Aurora account. To get the AAS token, on an own 
 
 1. Open https://accounts.google.com/EmbeddedSetup, sign in and accept. In the developer tools
    (Application → Cookies → accounts.google.com) copy the value of the cookie `oauth_token`.
-2. `pip install gpsoauth`, then:
-   `python3 -c "import gpsoauth; print(gpsoauth.exchange_token('EMAIL', 'OAUTH_TOKEN', '0123456789abcdef')['Token'])"`
-3. Add the printed `aas_et/...` value as the secret `GP_AAS_TOKEN`. Never put it in a file or a chat.
+2. Turn it into the AAS token, either:
+   - on GitHub: add the secrets `GP_EMAIL` and `GP_OAUTH_TOKEN`, run the workflow
+     "Get Google Play token" (`google-token.yml`) within a few minutes, and download the artifact
+     `aas-token`; or
+   - on an own computer: `pip install gpsoauth`, then
+     `python3 -c "import gpsoauth; print(gpsoauth.exchange_token('EMAIL', 'OAUTH_TOKEN', '0123456789abcdef')['Token'])"`
+3. Add the `aas_et/...` value as the secret `GP_AAS_TOKEN`. Never put it in a file or a chat.
+   Then delete the artifact `aas-token` and the secret `GP_OAUTH_TOKEN`.
