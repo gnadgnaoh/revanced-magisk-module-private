@@ -111,10 +111,7 @@ jobs:
           if [ -s "$RUNNER_TEMP/prepare/sync.patch" ]; then git apply --index "$RUNNER_TEMP/prepare/sync.patch"; fi
           git status --short | head -20
 
-      - name: Install bypass dependencies
-        run: |
-          sudo apt-get update -y
-          sudo apt-get install -y jq curl wget unzip
+      # jq, curl, wget and unzip are installed on the GitHub runners.
 
       - name: Install Google Play downloader
         run: |
