@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Google Play download source, with xessex/googleplay/ggplay_dl.py (from FiorenMas, rewritten from
 # Aurora Store, device profile of a Pixel 9a arm64). It signs in with the own Google account of the
-# secrets GP_EMAIL and GP_AAS_TOKEN when they are set, else with anonymous accounts of the Aurora dispenser.
+# secrets GP_EMAIL and GP_AAS_TOKEN; without them Google Play is skipped.
 # In the config: googleplay-dlurl = "<package name>". It comes before the other sources.
 #
 # Google Play names only the version it serves now, but delivers older ones by their version code,
@@ -18,6 +18,10 @@ _GP_VERSIONS="${CWD:-$(pwd)}/xessex/googleplay/versions.txt"
 _gp_fetch() {
 	local pkg=$1 code=${2:-} zip="$_GP_DIR/$1.zip" json="$_GP_DIR/$1.json" log="$_GP_DIR/$1.log" out attempt
 	local args=("$pkg" "$zip")
+	if [ -z "${GP_EMAIL:-}" ] || [ -z "${GP_AAS_TOKEN:-}" ]; then
+		wpr "No Google account (secrets GP_EMAIL and GP_AAS_TOKEN): Google Play skipped"
+		return 1
+	fi
 	[ -n "$code" ] && args+=(--version-code "$code")
 	mkdir -p "$_GP_DIR"
 	rm -f "$zip" "$json"
@@ -28,7 +32,7 @@ _gp_fetch() {
 			grep '^{' <<<"$out" | tail -1 >"$json"
 			if [ "$(jq -r '.success // false' "$json")" = true ]; then
 				# The parts Google Play delivered for the device profile.
-				grep -E 'own Google account|own account failed|session of this build|versionCode=|Split APK|Downloaded (base|split|config)|Downloading split' "$log" | sed 's/^/  /' >&2 || :
+				grep -E 'own Google account|session of this build|versionCode=|Split APK|Downloaded (base|split|config)|Downloading split' "$log" | sed 's/^/  /' >&2 || :
 				return 0
 			fi
 		fi

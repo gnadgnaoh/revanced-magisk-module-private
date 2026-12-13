@@ -5,7 +5,8 @@
 #
 """
 Usage:
-  python3 ggplay_dl.py <package_name> <output_path> [--dispenser <url>] [--version-code <code>]
+  python3 ggplay_dl.py <package_name> <output_path> [--version-code <code>]
+  Signs in with the Google account of GP_EMAIL and its AAS token GP_AAS_TOKEN.
   python3 ggplay_dl.py --check <package_name>...   (versions Google Play serves, no download)
 """
 
@@ -31,8 +32,6 @@ from ggplay_pb2 import (
     UploadDeviceConfigRequest,
     ResponseWrapper,
 )
-
-DISPENSER_URL = "https://auroraoss.com/api/auth"
 
 URL_BASE = "https://android.clients.google.com"
 URL_FDFE = f"{URL_BASE}/fdfe"
@@ -64,7 +63,7 @@ DEVICE_PROPERTIES = {
     "Client": "android-google",
     "SimOperator": "38",
     "CellOperator": "310",
-    "Screen.Density": "640",
+    "Screen.Density": "420",
     "Screen.Width": "1080",
     "Screen.Height": "2424",
     "Platforms": "arm64-v8a",
@@ -219,29 +218,10 @@ def build_acquire_request(package_name, version_code, offer_type):
     return request
 
 
-FLARESOLVERR_URL = "http://localhost:8191/v1"
-SOCKS5_PROXY = "socks5://127.0.0.1:9099"
-
-
-def _detect_socks5():
-    import socket
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(2)
-        s.connect(("127.0.0.1", 9099))
-        s.close()
-        return SOCKS5_PROXY
-    except Exception:
-        return None
-
-
 class GooglePlaySession:
 
-    def __init__(self, dispenser_url=None):
+    def __init__(self):
         self.version_name = ""
-        self.dispenser_url = dispenser_url or DISPENSER_URL
-        self.flaresolverr_url = self._detect_flaresolverr()
-        self.socks5_proxy = _detect_socks5()
         self.email = None
         self.aas_token = None
         self.gsf_id = None
@@ -249,13 +229,6 @@ class GooglePlaySession:
         self.device_checkin_consistency_token = None
         self.device_config_token = None
         self.session = requests.Session()
-        if self.socks5_proxy:
-            import socks
-            self.session.proxies = {
-                "http": self.socks5_proxy,
-                "https": self.socks5_proxy,
-            }
-            print(f"[+] Using SOCKS5 proxy: {self.socks5_proxy}", file=sys.stderr)
         self.session.headers.update({
             "User-Agent": "com.aurora.store-4.8.3-75",
         })
@@ -334,68 +307,6 @@ class GooglePlaySession:
             "service": "oauth2:https://www.googleapis.com/auth/googleplay",
         })
         return params
-
-    def _detect_flaresolverr(self):
-        try:
-            resp = requests.get(FLARESOLVERR_URL.replace("/v1", "/"), timeout=3)
-            if resp.status_code == 200:
-                print(f"[+] FlareSolverr detected at {FLARESOLVERR_URL}", file=sys.stderr)
-                return FLARESOLVERR_URL
-        except Exception:
-            pass
-        return None
-
-    def _fs_get_cookies(self):
-        for url in [self.dispenser_url, "https://auroraoss.com/"]:
-            try:
-                resp = requests.post(
-                    self.flaresolverr_url,
-                    json={"cmd": "request.get", "url": url, "maxTimeout": 60000, "returnOnlyCookies": True},
-                    timeout=90,
-                )
-                resp.raise_for_status()
-                data = resp.json()
-                if data.get("status") == "ok":
-                    cookies = {}
-                    for c in data.get("solution", {}).get("cookies", []):
-                        cookies[c["name"]] = c["value"]
-                    ua = data.get("solution", {}).get("userAgent", "")
-                    if cookies:
-                        return cookies, ua
-            except Exception as e:
-                print(f"[!] FlareSolverr failed for {url}: {e}", file=sys.stderr)
-        return {}, ""
-
-    def _post_dispenser(self, url, json_data):
-        headers = {
-            "Content-Type": "application/json",
-            "Accept": "application/json, text/plain, */*",
-            "Accept-Language": "en-US,en;q=0.9",
-            "Origin": "https://auroraoss.com",
-            "Referer": "https://auroraoss.com/",
-        }
-        proxies = {}
-        if self.socks5_proxy:
-            proxies = {"https": self.socks5_proxy, "http": self.socks5_proxy}
-        resp = self.session.post(url, json=json_data, headers=headers, proxies=proxies, timeout=30)
-        if resp.status_code == 403:
-            if self.flaresolverr_url:
-                print(f"[!] Direct request blocked (403), trying FlareSolverr...", file=sys.stderr)
-                cookies, fs_ua = self._fs_get_cookies()
-                if cookies:
-                    print(f"[+] Got {len(cookies)} cookies from FlareSolverr", file=sys.stderr)
-                    resp = self.session.post(url, json=json_data, headers=headers, cookies=cookies, proxies=proxies, timeout=30)
-        resp.raise_for_status()
-        return resp.json()
-
-    def step1_get_dispenser_credentials(self):
-        print("[+] Step 1: Getting dispenser credentials...", file=sys.stderr)
-        data = self._post_dispenser(self.dispenser_url, DEVICE_PROPERTIES)
-        self.email = data.get("email")
-        self.auth_token = data.get("authToken") or data.get("auth")
-        if not self.email or not self.auth_token:
-            raise Exception(f"Dispenser returned invalid data: {data}")
-        print(f"[+] Got credentials for: {self.email}", file=sys.stderr)
 
     def step2_checkin(self):
         print("[+] Step 2: Performing checkin...", file=sys.stderr)
@@ -620,24 +531,13 @@ class GooglePlaySession:
     def build_session(self):
         email = os.environ.get("GP_EMAIL", "").strip()
         aas_token = os.environ.get("GP_AAS_TOKEN", "").strip()
-        if email and aas_token:
-            try:
-                self.build_own_session(email, aas_token, os.environ.get("GP_SESSION_CACHE"))
-                return
-            except Exception as e:
-                # Never print the token: only the kind of error.
-                print(f"[!] Signing in with the own account failed ({type(e).__name__}), "
-                      f"using an Aurora account", file=sys.stderr)
-                self.email = self.aas_token = self.gsf_id = self.auth_token = None
-                self.device_checkin_consistency_token = self.device_config_token = None
-        self.step1_get_dispenser_credentials()
-        self.step2_checkin()
-        # Without the device config Google Play picks its default density (xxhdpi)
-        # and leaves out resources some patches need.
+        if not email or not aas_token:
+            raise Exception("No Google account: add the secrets GP_EMAIL and GP_AAS_TOKEN")
         try:
-            self.step3_upload_device_config()
+            self.build_own_session(email, aas_token, os.environ.get("GP_SESSION_CACHE"))
         except Exception as e:
-            print(f"[!] Device config upload failed: {e}", file=sys.stderr)
+            # Never print the token: only the kind of error.
+            raise Exception(f"Signing in to Google Play failed ({type(e).__name__}: {str(e)[:200]})") from None
 
     def _download_file(self, url, dest):
         resp = self.session.get(url, stream=True, timeout=120)
@@ -772,12 +672,11 @@ def main():
     parser = argparse.ArgumentParser(description="Download APK from Google Play Store")
     parser.add_argument("package_name", help="Android package name (e.g., com.android.chrome)")
     parser.add_argument("output_path", help="Output file path for the APK")
-    parser.add_argument("--dispenser", help="Dispenser URL (default: AuroraStore dispenser)")
     parser.add_argument("--version-code", help="Download this version code instead of the current version")
     args = parser.parse_args()
 
     try:
-        session = GooglePlaySession(dispenser_url=args.dispenser)
+        session = GooglePlaySession()
         session.download_apk(args.package_name, args.output_path, args.version_code)
     except Exception as e:
         print(f"[-] Error: {e}", file=sys.stderr)

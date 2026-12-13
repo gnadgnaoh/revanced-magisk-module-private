@@ -16,9 +16,9 @@ Everything of Xessex is in `xessex/`. All other files are the files of
   warmed up by `build.yml`; pages are fetched with the cookies of the last challenge, and FlareSolverr
   is asked only when Cloudflare asks again; downloads are checked to be archives and retried with a
   new challenge. CloudflareBypassForScraping was dropped: every download with its cookies was blocked.
-- `googleplay/` – Google Play downloads (`ggplay_dl.py` from FiorenMas, rewritten from Aurora Store,
-  anonymous Aurora dispenser accounts, device profile of a Pixel 9a arm64, at 560 dpi), through Cloudflare WARP
-  (usque, started in `build.yml`), because the dispenser blocks the IPs of GitHub. Older versions are
+- `googleplay/` – Google Play downloads (`ggplay_dl.py` from FiorenMas, rewritten from Aurora Store),
+  signed in with the own Google account (see below), device profile of a Pixel 9a arm64 (en_US, vi_VN).
+  The splits are merged into one APK by APKEditor. Older versions are
   downloaded by version code (`--version-code`), as Aurora Store does. The Google signature is checked.
 - `fallback.sh` – `version = "latest"`, for every app: the version Google Play serves, patched with
   `-f`. Patching stops at the first failed patch (or when no patch is applied), and the next lower
@@ -50,12 +50,13 @@ upstream deleted, except `.github/`, `xessex/` and the keystores (a new key woul
 signature of the APKs, and Obtainium could not update the installed apps). No merge, so no conflict.
 If upstream changes break the build, nothing is committed or released and GitHub emails the owner.
 
-## Own Google account for Google Play (optional)
+## Own Google account for Google Play
 
 With the secrets `GP_EMAIL` (the address) and `GP_AAS_TOKEN` (its AAS token, `aas_et/...`),
-`googleplay/ggplay_dl.py` signs in with that account instead of the anonymous Aurora accounts:
+`googleplay/ggplay_dl.py` signs in with that account (without them Google Play is skipped):
 one device per build, kept in `temp/googleplay/session.json` for all downloads of the build.
-If signing in fails, it uses an Aurora account. To get the AAS token, on an own computer:
+If signing in fails, APKMirror is used. `check.yml` also asks Google Play every hour for new app
+versions with it. To get the AAS token:
 
 1. Open https://accounts.google.com/EmbeddedSetup, sign in and accept. In the developer tools
    (Application → Cookies → accounts.google.com) copy the value of the cookie `oauth_token`.

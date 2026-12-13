@@ -114,28 +114,6 @@ jobs:
           sudo apt-get update -y
           sudo apt-get install -y jq curl wget unzip
 
-      # As FiorenMas does: the dispenser of the Aurora accounts (auroraoss.com) blocks the IPs of GitHub,
-      # so ggplay_dl.py goes through Cloudflare WARP (usque), a SOCKS5 proxy on 127.0.0.1:9099 it uses when up.
-      - name: Start Cloudflare WARP proxy
-        if: ${{ env.APK_SOURCE != 'apkmirror' }}
-        run: |
-          wget -q -O "$RUNNER_TEMP/usque.zip" https://github.com/Diniboy1123/usque/releases/download/v4.2.0/usque_4.2.0_linux_amd64.zip
-          unzip -oq "$RUNNER_TEMP/usque.zip" -d "$RUNNER_TEMP/usque"
-          cd "$RUNNER_TEMP/usque"
-          ./usque register --accept-tos
-          nohup ./usque socks -b 127.0.0.1 -p 9099 > usque.log 2>&1 &
-          for i in $(seq 1 15); do
-            curl -x socks5h://127.0.0.1:9099 -s -o /dev/null https://www.google.com && break
-            sleep 2
-          done
-          if curl -x socks5h://127.0.0.1:9099 -s -o /dev/null https://www.google.com; then
-            echo "[+] WARP proxy is ready"
-          else
-            echo "::warning::WARP proxy did not start"; cat usque.log || true
-          fi
-
-      # Downloads from Google Play, see xessex/googleplay/googleplay.sh. In a virtual environment:
-      # the protobuf of the system is too old, and pip leaves it in place.
       - name: Install Google Play downloader
         run: |
           python3 -m venv "$RUNNER_TEMP/googleplay"
