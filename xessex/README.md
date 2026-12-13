@@ -35,16 +35,26 @@ Everything of Xessex is in `xessex/`. All other files are the files of
 
 ## Workflows (`.github/workflows/`, never synced)
 
-- `check.yml` – every hour at :17, or manually. Looks for a new `.mpp` release of the patches
+- `check.yml` – every hour at :23, or manually. Looks for a new `.mpp` release of the patches
   repository (needs the secret `PATCHES_TOKEN`, Contents: Read on it).
   Calls `build.yml` only when anything is new.
-- `sync-upstream.yml` – daily 04:47 UTC, or manually. Compares with j-hc and calls `build.yml`
+- `sync-upstream.yml` – daily 09:45 UTC, or manually. Compares with j-hc and calls `build.yml`
   with `sync` only when j-hc changed. Separate from `check.yml`, so a broken upstream never holds
   new patches back.
 - `build.yml` – a prepare job takes j-hc when asked (`sync`) and lists the apps; then one build job
   per app, at the same time on their own runners (only that app enabled), tried up to 3 times; then,
   only when every app was built, the release job commits the j-hc files and releases when an app
   version or the patches changed. A release always holds all apps; the last 3 are kept.
+
+GitHub's own `schedule` events arrive rarely or not at all (a platform-wide problem since
+November 2026, see github.com/orgs/community/discussions/212128). The real clock is a Cloudflare
+Worker `gh-dispatch` (Cron Triggers `23 * * * *`, `45 9 * * *`, `5 */6 * * *`) that calls
+`POST /repos/gnadgnaoh/<repo>/actions/workflows/<file>/dispatches` with `{"ref":"main"}` for
+`check.yml`, `sync-upstream.yml` and the patches repository's `check.yml`. Its secret
+`GITHUB_TOKEN` is a fine-grained token with Actions: Read and write on both repositories; when
+it expires, make a new one and replace the secret in the Worker. The `schedule` lines stay as a
+backup: `concurrency` queues a second run, which then finds nothing new. Keep the Worker's cron
+strings equal to the keys of `JOBS` in its code when changing a time.
 
 ## Sync with j-hc
 
@@ -118,5 +128,5 @@ Nothing needs manual work while these hold; check these first:
   (`googlephotos/misc/login`) relies on obfuscated method names; check them on the new version.
 - Crashes about missing resources or native libraries: the split merge (`merge_splits`, the split
   entries in `ggplay_dl.py` must end in `.apk`).
-- Actions minutes: the hourly check costs about 1 minute per run; change the cron of `check.yml`
+- Actions minutes: the hourly check costs about 1 minute per run; change the cron of `check.yml` and of the Worker
   for fewer runs.
