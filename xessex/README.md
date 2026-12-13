@@ -23,8 +23,9 @@ Everything of Xessex is in `xessex/`. All other files are the files of
 - `fallback.sh` – `version = "latest"`, for every app: the version Google Play serves, patched with
   `-f`. Patching stops at the first failed patch (or when no patch is applied), and the next lower
   version is patched at once: first from Google Play, by the version codes it served before
-  (`googleplay/versions.txt`, kept by the release job), then from APKMirror (Cloudflare) only when
-  Google Play has no lower one or fails. Up to 5 versions. A suffix such as `-SECONDARY` is left out of
+  (`googleplay/versions.txt`, kept by the release job), then from APKMirror (Cloudflare) when
+  Google Play has no lower one, or at once when Google Play fails (sign-in, details or download); FlareSolverr
+  is started only then. Up to 5 versions. A suffix such as `-SECONDARY` is left out of
   the APK names and notes.
 - `hooks.sh` – appended to `utils.sh` at build time, to load the files above. `APK_SOURCE` (`build.yml`,
   input `source` of a manual build): `both` (default), `googleplay` or `apkmirror`.

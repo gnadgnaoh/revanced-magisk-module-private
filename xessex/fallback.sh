@@ -108,15 +108,18 @@ build_rv() {
 		while read -r code name; do
 			[ -n "$code" ] || continue
 			[ ${#tried[@]} -ge "$max" ] && break
-			tried+=("$name")
-			if googleplay_use_version "$pkg" "$code" "$name"; then
-				_xs_try "$name" && return 0
+			if ! googleplay_use_version "$pkg" "$code" "$name"; then
+				# Google Play failed: APKMirror at once, from this version down.
+				wpr "Google Play failed for ${name}, using APKMirror"
+				break
 			fi
+			tried+=("$name")
+			_xs_try "$name" && return 0
 			wpr "'${_xs_table}' was not built from ${name}, trying the next lower version"
 		done < <(googleplay_older_versions "$pkg" "$gp")
 	fi
 
-	# Then APKMirror, below the lowest version tried.
+	# Then APKMirror (Google Play failed or has no lower version), below the lowest version tried.
 	lowest=""
 	[ ${#tried[@]} -gt 0 ] && lowest=${tried[${#tried[@]}-1]}
 	for v in $(_xs_apkmirror_versions args "$lowest"); do
