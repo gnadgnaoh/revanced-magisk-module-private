@@ -35,10 +35,10 @@ Everything of Xessex is in `xessex/`. All other files are the files of
 
 ## Workflows (`.github/workflows/`, never synced)
 
-- `check.yml` – every hour at :23, or manually. Looks for a new `.mpp` release of the patches
+- `check.yml` – every hour at :23 (dispatched by the Worker below), or manually. Looks for a new `.mpp` release of the patches
   repository (needs the secret `PATCHES_TOKEN`, Contents: Read on it).
   Calls `build.yml` only when anything is new.
-- `sync-upstream.yml` – daily 09:45 UTC, or manually. Compares with j-hc and calls `build.yml`
+- `sync-upstream.yml` – daily 09:45 UTC (dispatched by the Worker below), or manually. Compares with j-hc and calls `build.yml`
   with `sync` only when j-hc changed. Separate from `check.yml`, so a broken upstream never holds
   new patches back.
 - `build.yml` – a prepare job takes j-hc when asked (`sync`) and lists the apps; then one build job
@@ -52,8 +52,9 @@ Worker `gh-dispatch` (Cron Triggers `23 * * * *`, `45 9 * * *`, `5 */6 * * *`) t
 `POST /repos/gnadgnaoh/<repo>/actions/workflows/<file>/dispatches` with `{"ref":"main"}` for
 `check.yml`, `sync-upstream.yml` and the patches repository's `check.yml`. Its secret
 `GITHUB_TOKEN` is a fine-grained token with Actions: Read and write on both repositories; when
-it expires, make a new one and replace the secret in the Worker. The `schedule` lines stay as a
-backup: `concurrency` queues a second run, which then finds nothing new. Keep the Worker's cron
+it expires, make a new one and replace the secret in the Worker. The workflows have no `schedule`
+of their own: if the Worker stops (token expired, Cloudflare account), nothing runs by itself
+until it is fixed; a manual run still works. Keep the Worker's cron
 strings equal to the keys of `JOBS` in its code (copy: `xessex/cf-worker.js`) when changing a time.
 
 ## Sync with j-hc

@@ -4,8 +4,6 @@ name: Sync j-hc upstream
 # (xessex/sync-upstream.sh, which never touches .github/, xessex/ or the keystores).
 # Only when j-hc changed is build.yml called; it commits the files only when all apps were built.
 on:
-  schedule:
-    - cron: "45 9 * * *"
   workflow_dispatch:
 
 concurrency:
