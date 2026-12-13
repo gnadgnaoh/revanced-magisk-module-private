@@ -632,8 +632,11 @@ class GooglePlaySession:
             print(f"[+] Packaging splits into {output_path}...", file=sys.stderr)
             with zipfile.ZipFile(output_path, "w", zipfile.ZIP_DEFLATED) as zf:
                 zf.write(base_apk, "base.apk")
+                # APKEditor merges only the .apk entries: without the extension the density
+                # resources and the native libraries of the splits were left out.
                 for split in splits:
-                    zf.write(os.path.join(tmp_dir, split["name"]), split["name"])
+                    name = split["name"] if split["name"].endswith(".apk") else split["name"] + ".apk"
+                    zf.write(os.path.join(tmp_dir, split["name"]), name)
             total_size = os.path.getsize(output_path)
             for f in os.listdir(tmp_dir):
                 os.remove(os.path.join(tmp_dir, f))
