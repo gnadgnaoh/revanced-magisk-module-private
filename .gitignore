@@ -7,4 +7,3 @@ test*
 build.md
 cmpr
 *-temporary-files
-__pycache__/
