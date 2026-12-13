@@ -13,6 +13,10 @@ on:
         description: Take the files of j-hc/revanced-magisk-module first
         type: boolean
         default: false
+      clean:
+        description: Release (as with force) and delete every older release
+        type: boolean
+        default: false
       source:
         description: Where the APKs are downloaded from
         type: choice
@@ -245,7 +249,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          FORCE: ${{ inputs.force }}
+          FORCE: ${{ inputs.force || inputs.clean }}
+          CLEAN: ${{ inputs.clean }}
           SOURCE: ${{ inputs.source }}
         run: |
           # A manual build from one source is a test: it is released only with force.
@@ -274,7 +279,9 @@ jobs:
             echo "::warning::Creating the release failed, trying again"
             sleep 30
           done
-          # Keep the last 3 releases.
-          gh release list --limit 100 --json tagName --jq '.[3:][].tagName' | while read -r old; do
+          # Keep the last 3 releases (only the new one with clean). The new one is made first, so
+          # Obtainium always finds a release.
+          keep=3; [ "$CLEAN" = true ] && keep=1
+          gh release list --limit 100 --json tagName --jq ".[$keep:][].tagName" | while read -r old; do
             gh release delete "$old" --yes --cleanup-tag
           done
