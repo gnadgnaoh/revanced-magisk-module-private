@@ -95,6 +95,32 @@ DEVICE_PROPERTIES = {
 }
 
 
+def _load_device_properties(path):
+    """Reads a device profile exported by Aurora Store (Java properties) over DEVICE_PROPERTIES."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith(("#", "!")) or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        # Java properties escape ":", "=" and spaces with a backslash.
+        value = value.replace("\\:", ":").replace("\\=", "=").replace("\\ ", " ").replace("\\\\", "\\")
+        DEVICE_PROPERTIES[key.strip()] = value.strip()
+    # Only English and Vietnamese, so Google Play delivers only these language splits, and only
+    # arm64-v8a, the one ABI that is built.
+    DEVICE_PROPERTIES["Locales"] = "en_US,vi_VN"
+    DEVICE_PROPERTIES["Platforms"] = "arm64-v8a"
+    # Aurora Store writes an offset ("UTC-10"); a phone sends its time zone.
+    DEVICE_PROPERTIES["TimeZone"] = "Asia/Ho_Chi_Minh"
+
+
+# The phone of the owner (Aurora Store: Settings, Spoof, Export), in place of the Pixel 9a above.
+_load_device_properties(os.path.join(os.path.dirname(os.path.abspath(__file__)), "device.properties"))
+
+
 def build_device_config():
     config = DeviceConfigurationProto()
     config.touchScreen = int(DEVICE_PROPERTIES["TouchScreen"])

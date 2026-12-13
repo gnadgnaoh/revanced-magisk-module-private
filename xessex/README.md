@@ -17,7 +17,9 @@ Everything of Xessex is in `xessex/`. All other files are the files of
   is asked only when Cloudflare asks again; downloads are checked to be archives and retried with a
   new challenge. CloudflareBypassForScraping was dropped: every download with its cookies was blocked.
 - `googleplay/` – Google Play downloads (`ggplay_dl.py` from FiorenMas, rewritten from Aurora Store),
-  signed in with the own Google account (see below), device profile of a Pixel 9a arm64 (en_US, vi_VN).
+  signed in with the own Google account (see below), device profile of the owner's phone (`googleplay/device.properties`, a Redmi exported
+  by Aurora Store: Settings → Spoof → Export; replace the file to change it, then run "New Google Play
+  device"), sent with only en_US and vi_VN and arm64-v8a.
   The splits are merged into one APK by APKEditor. Older versions are
   downloaded by version code (`--version-code`), as Aurora Store does. The Google signature is checked.
 - `fallback.sh` – `version = "latest"`, for every app: the version Google Play serves, patched with
