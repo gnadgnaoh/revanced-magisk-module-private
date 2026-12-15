@@ -112,7 +112,7 @@ jobs:
         run: |
           late=false
           check() {
-            [ -n "$2" ] || return 0
+            [ -n "$2" ] || { echo "$1: no expiry date (a token without expiry, or not sent)"; return 0; }
             local left=$(( ($(date -d "$2" +%s) - $(date +%s)) / 86400 ))
             echo "$1 expires $2 ($left days)"
             if [ "$left" -le 14 ]; then
