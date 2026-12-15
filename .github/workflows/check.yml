@@ -6,6 +6,11 @@ name: Check new patches
 # Changes of j-hc are taken by sync-upstream.yml, so a broken upstream never holds new patches back.
 on:
   workflow_dispatch:
+    inputs:
+      worker_token_expires:
+        description: "Expiry of the Cloudflare Worker's GitHub token (sent by the Worker)"
+        required: false
+        default: ""
 
 concurrency:
   group: check-patches
@@ -76,17 +81,18 @@ jobs:
               --jq '[.assets[].name | select(endswith(".mpp"))][0] // empty')
             if [ -z "$name" ]; then
               echo "::warning::No patches release found"
-            elif [ -f "xessex/$name" ]; then
+            elif [ "$name" = "$(cat xessex/patches-file 2>/dev/null)" ]; then
               echo "Xessex patches are up to date: $name"
             else
+              # Only the name is committed (xessex/patches-file); build.yml downloads the file, so the
+              # repository does not grow by a patches file per release.
               echo "New Xessex patches: $name"
-              git rm -q xessex/patches-*.mpp
-              GH_TOKEN=$PATCHES_TOKEN gh release download --repo "$PATCHES_REPO" --pattern "$name" --dir xessex
+              echo "$name" > xessex/patches-file
               ver=${name#patches-}; ver=${ver%.mpp}
               sed -i "s/^patches-version = \"v[0-9][^\"]*\"/patches-version = \"v$ver\"/" xessex/config.toml
               git config user.name "github-actions[bot]"
               git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-              git add xessex
+              git add xessex/patches-file xessex/config.toml
               git commit -m "Update patches to v$ver"
               git push origin HEAD:main
               changed=true
@@ -95,6 +101,32 @@ jobs:
 
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
           [ "$changed" = true ] || echo "Nothing new, nothing to build."
+
+      # GitHub tokens expire: a warning in every run within 14 days of the expiry, and the 09:23 UTC
+      # run fails (GitHub emails the owner once a day) until the token is renewed. PATCHES_TOKEN here;
+      # the token of the Cloudflare Worker as the Worker sends it (xessex/cf-worker.js).
+      - name: Check token expiry
+        env:
+          PATCHES_TOKEN: ${{ secrets.PATCHES_TOKEN }}
+          WORKER_EXPIRES: ${{ inputs.worker_token_expires }}
+        run: |
+          late=false
+          check() {
+            [ -n "$2" ] || return 0
+            local left=$(( ($(date -d "$2" +%s) - $(date +%s)) / 86400 ))
+            echo "$1 expires $2 ($left days)"
+            if [ "$left" -le 14 ]; then
+              echo "::warning::$1 expires in $left days ($2): make a new token and replace it (xessex/README.md, Secrets)."
+              late=true
+            fi
+          }
+          if [ -n "$PATCHES_TOKEN" ]; then
+            exp=$(curl -sI -H "Authorization: Bearer $PATCHES_TOKEN" https://api.github.com/rate_limit |
+              tr -d '\r' | sed -n 's/^github-authentication-token-expiration: //Ip')
+            check "PATCHES_TOKEN (secret of this repository)" "$exp"
+          fi
+          check "GITHUB_TOKEN of the Cloudflare Worker gh-dispatch" "$WORKER_EXPIRES"
+          if [ "$late" = true ] && [ "$(date -u +%H)" = 09 ]; then exit 1; fi
 
   build:
     name: Build

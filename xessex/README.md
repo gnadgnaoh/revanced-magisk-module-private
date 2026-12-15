@@ -11,7 +11,9 @@ Everything of Xessex is in `xessex/`. All other files are the files of
 
 - `config.toml` – the apps, all with `version = "latest"`, see `fallback.sh`.
   `googleplay-dlurl` (package name) comes before `apkmirror_cf-dlurl`.
-- `patches-*.mpp` – exactly one Xessex patches file; `check.yml` replaces it with a new release.
+- `patches-file` – the name of the Xessex patches release asset (`patches-<version>.mpp`); `check.yml`
+  updates it, `build.yml` downloads that file with `PATCHES_TOKEN` (the newest one if that release is
+  gone). Only the name is committed, so the repository does not grow by a patches file per release.
 - `cf_bypass.sh` – APKMirror through FlareSolverr, written after the build logs: one browser session,
   started (Docker) only the first time APKMirror is needed, i.e. after Google Play failed; pages are fetched with the cookies of the last challenge, and FlareSolverr
   is asked only when Cloudflare asks again; downloads are checked to be archives and retried with a
@@ -36,8 +38,9 @@ Everything of Xessex is in `xessex/`. All other files are the files of
 ## Workflows (`.github/workflows/`, never synced)
 
 - `check.yml` – every hour at :23 (dispatched by the Worker below), or manually. Looks for a new `.mpp` release of the patches
-  repository (needs the secret `PATCHES_TOKEN`, Contents: Read on it).
-  Calls `build.yml` only when anything is new.
+  repository (needs the secret `PATCHES_TOKEN`, Contents: Read on it).  Calls `build.yml` only when anything is new. Also checks when `PATCHES_TOKEN` and the Worker's
+  token expire: warnings in the 14 days before, and the 09:23 UTC run fails (GitHub emails the owner)
+  once a day until the token is renewed.
 - `sync-upstream.yml` – daily 09:45 UTC (dispatched by the Worker below), or manually. Compares with j-hc and calls `build.yml`
   with `sync` only when j-hc changed. Separate from `check.yml`, so a broken upstream never holds
   new patches back.
@@ -52,7 +55,8 @@ Worker `gh-dispatch` (Cron Triggers `23 * * * *`, `45 9 * * *`, `5 */6 * * *`) t
 `POST /repos/gnadgnaoh/<repo>/actions/workflows/<file>/dispatches` with `{"ref":"main"}` for
 `check.yml`, `sync-upstream.yml` and the patches repository's `check.yml`. Its secret
 `GITHUB_TOKEN` is a fine-grained token with Actions: Read and write on both repositories; when
-it expires, make a new one and replace the secret in the Worker. The workflows have no `schedule`
+it expires, make a new one and replace the secret in the Worker (the Worker sends its expiry date to
+`check.yml`, input `worker_token_expires`, which warns as above). The workflows have no `schedule`
 of their own: if the Worker stops (token expired, Cloudflare account), nothing runs by itself
 until it is fixed; a manual run still works. Keep the Worker's cron
 strings equal to the keys of `JOBS` in its code (copy: `xessex/cf-worker.js`) when changing a time.

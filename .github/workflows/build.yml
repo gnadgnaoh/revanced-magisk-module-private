@@ -127,18 +127,24 @@ jobs:
       # FlareSolverr (APKMirror through Cloudflare) is started by xessex/cf_bypass.sh only when
       # APKMirror is needed, i.e. after Google Play failed: no time is spent on it otherwise.
 
-      # Drop exactly one patches-<version>.mpp into xessex/ to update the patches.
-      - name: Use local Xessex patches
+      # xessex/patches-file names the patches release asset (check.yml keeps it); it is downloaded
+      # here with PATCHES_TOKEN. If that release is gone (the patches repository keeps 3), the newest.
+      - name: Download the Xessex patches
+        env:
+          GH_TOKEN: ${{ secrets.PATCHES_TOKEN }}
+          PATCHES_REPO: gnadgnaoh/morphe-patches-private
         run: |
-          shopt -s nullglob
-          files=(xessex/patches-*.mpp)
-          if [ ${#files[@]} -ne 1 ]; then echo "::error::Put exactly one patches-*.mpp in xessex/"; exit 1; fi
-          ver=$(basename "${files[0]}" .mpp); ver=${ver#patches-}
+          name=$(cat xessex/patches-file)
+          mkdir -p temp/gnadgnaoh-rv
+          if ! gh release download --repo "$PATCHES_REPO" --pattern "$name" --dir temp/gnadgnaoh-rv 2>/dev/null; then
+            name=$(gh release view --repo "$PATCHES_REPO" --json assets --jq '[.assets[].name | select(endswith(".mpp"))][0]')
+            echo "::warning::$(cat xessex/patches-file) is no longer released; using the newest, $name"
+            gh release download --repo "$PATCHES_REPO" --pattern "$name" --dir temp/gnadgnaoh-rv
+          fi
+          ver=${name#patches-}; ver=${ver%.mpp}
           echo "Patches version: $ver"
           # Only the pinned versions, the tables of the Xessex patches; "latest" of other patches stays.
           sed -i "s/^patches-version = \"v[0-9][^\"]*\"/patches-version = \"v$ver\"/" xessex/config.toml
-          mkdir -p temp/gnadgnaoh-rv
-          cp "${files[0]}" temp/gnadgnaoh-rv/
 
       # utils.sh stays the file of j-hc in the repository; the Xessex sources are joined here.
       # Not staged, so the commit of an upstream sync below does not take it.
@@ -261,14 +267,14 @@ jobs:
           shopt -s nullglob
           apks=(build/*.apk)
           if [ ${#apks[@]} -eq 0 ]; then echo "::error::No APK was built"; exit 1; fi
-          patches=(xessex/patches-*.mpp)
-          sig=$( (printf '%s\n' "${apks[@]##*/}"; basename "${patches[0]}") | sort | sha256sum | cut -c1-16)
+          patches=$(cat xessex/patches-file)
+          sig=$( (printf '%s\n' "${apks[@]##*/}"; echo "$patches") | sort | sha256sum | cut -c1-16)
           last=$(gh release view --json body --jq .body 2>/dev/null | grep -o 'build-sig:[0-9a-f]*' | cut -d: -f2 || true)
           if [ "$sig" = "$last" ] && [ "$FORCE" != "true" ]; then
             echo "Nothing changed since the last release."
             exit 0
           fi
-          { cat build/notes-*.md; echo; echo "Patches: $(basename "${patches[0]}")"; echo; echo "<!-- build-sig:$sig -->"; } > notes.md
+          { cat build/notes-*.md; echo; echo "Patches: $patches"; echo; echo "<!-- build-sig:$sig -->"; } > notes.md
           tag="build-$(date -u +%Y%m%d%H%M)"
           # The tag is made on the newest commit of main: GitHub refuses (HTTP 403) a tag on an older commit
           # when a workflow file changed on main since, as the token of the workflow may not change workflows.

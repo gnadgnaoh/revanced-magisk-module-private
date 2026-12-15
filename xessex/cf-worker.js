@@ -2,26 +2,38 @@
 // Deployed by hand in the Cloudflare dashboard; this copy is for reference.
 // Secret GITHUB_TOKEN: fine-grained token, Actions: Read and write on both repositories.
 // Cron Triggers in the Worker's settings must equal the keys of JOBS.
+// The hourly check of the APK repository also gets the expiry date of that token (input
+// worker_token_expires), so check.yml warns, and emails once a day, in the 14 days before it expires.
 const OWNER = "gnadgnaoh";
 const JOBS = {
-  "23 * * * *":  [["revanced-magisk-module-private", "check.yml"]],
+  "23 * * * *":  [["revanced-magisk-module-private", "check.yml", { sendExpiry: true }]],
   "45 9 * * *":  [["revanced-magisk-module-private", "sync-upstream.yml"]],
   "5 */6 * * *": [["morphe-patches-private", "check.yml"]],
 };
 
-async function dispatch(env, repo, wf) {
+const headers = (env) => ({
+  Accept: "application/vnd.github+json",
+  Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+  "User-Agent": "cf-worker-dispatch",
+  "X-GitHub-Api-Version": "2022-11-28",
+});
+
+// "2027-01-01 00:00:00 UTC", or "" for a token without expiry.
+async function tokenExpiry(env) {
+  try {
+    const r = await fetch("https://api.github.com/rate_limit", { headers: headers(env) });
+    return r.headers.get("github-authentication-token-expiration") || "";
+  } catch {
+    return "";
+  }
+}
+
+async function dispatch(env, repo, wf, opts = {}) {
+  const body = { ref: "main" };
+  if (opts.sendExpiry) body.inputs = { worker_token_expires: await tokenExpiry(env) };
   const r = await fetch(
     `https://api.github.com/repos/${OWNER}/${repo}/actions/workflows/${wf}/dispatches`,
-    {
-      method: "POST",
-      headers: {
-        Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${env.GITHUB_TOKEN}`,
-        "User-Agent": "cf-worker-dispatch",
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
-      body: JSON.stringify({ ref: "main" }),
-    },
+    { method: "POST", headers: headers(env), body: JSON.stringify(body) },
   );
   if (r.status !== 204) throw new Error(`${repo}/${wf}: ${r.status} ${await r.text()}`);
   console.log(`dispatched ${repo}/${wf}`);
@@ -30,6 +42,6 @@ async function dispatch(env, repo, wf) {
 export default {
   async scheduled(event, env, ctx) {
     const jobs = JOBS[event.cron] || [];
-    ctx.waitUntil(Promise.all(jobs.map(([repo, wf]) => dispatch(env, repo, wf))));
+    ctx.waitUntil(Promise.all(jobs.map(([repo, wf, opts]) => dispatch(env, repo, wf, opts))));
   },
 };
