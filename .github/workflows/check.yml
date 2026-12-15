@@ -83,6 +83,16 @@ jobs:
               echo "::warning::No patches release found"
             elif [ "$name" = "$(cat xessex/patches-file 2>/dev/null)" ]; then
               echo "Xessex patches are up to date: $name"
+              # Taken, but never released (the build failed): built again in the 09:23 UTC run, once a
+              # day, so a failure that went away (storage, network) heals by itself.
+              if ! gh release view --repo "$GITHUB_REPOSITORY" --json body --jq .body 2>/dev/null | grep -qF "Patches: $name"; then
+                if [ "$(date -u +%H)" = 09 ]; then
+                  echo "::warning::$name was never released; building again."
+                  changed=true
+                else
+                  echo "$name is not released yet; the 09:23 UTC run builds again."
+                fi
+              fi
             else
               # Only the name is committed (xessex/patches-file); build.yml downloads the file, so the
               # repository does not grow by a patches file per release.
