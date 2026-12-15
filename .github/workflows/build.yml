@@ -36,10 +36,17 @@ concurrency:
   group: build-apks
   cancel-in-progress: false
 
+
+env:
+  TMP_RELEASE: tmp-run-${{ github.run_id }}-${{ github.run_attempt }}
+  GH_REPO: ${{ github.repository }}
+
 jobs:
   # Done once for all the apps: the files of j-hc (when asked), and the list of the apps.
   prepare:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       sha: ${{ steps.prepare.outputs.sha }}
       apps: ${{ steps.prepare.outputs.apps }}
@@ -68,11 +75,16 @@ jobs:
           echo "Apps: $apps"
           echo "apps=$apps" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: prepare
-          path: sync.patch
-          retention-days: 1
+      # The files between the jobs go through a draft release of this run (TMP_RELEASE), not
+      # artifacts: the artifact storage of a private repository is small (about 500 MB), and when it
+      # was full no build could start. Drafts are not seen by Obtainium; the cleanup job deletes it.
+      - name: Make the draft release of this run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$TMP_RELEASE" --draft --title "$TMP_RELEASE" \
+            --notes "Files between the jobs of run ${{ github.run_id }}; deleted when it ends."
+          if [ -s sync.patch ]; then gh release upload "$TMP_RELEASE" sync.patch; fi
 
   # One runner per app, all at the same time. An app that fails is tried again, and goes down to lower
   # versions (xessex/fallback.sh), without building the others again.
@@ -92,7 +104,7 @@ jobs:
       # taken from APKMirror.
       APK_SOURCE: ${{ (inputs.source != '' && inputs.source != 'default') && inputs.source || 'both' }}
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/setup-java@v5
         with:
@@ -105,13 +117,11 @@ jobs:
           ref: ${{ needs.prepare.outputs.sha }}
           submodules: true
 
-      - uses: actions/download-artifact@v8
-        with:
-          name: prepare
-          path: ${{ runner.temp }}/prepare
-
       - name: Use the files of the prepare job
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          gh release download "$TMP_RELEASE" --pattern sync.patch --dir "$RUNNER_TEMP/prepare" 2>/dev/null || true
           if [ -s "$RUNNER_TEMP/prepare/sync.patch" ]; then git apply --index "$RUNNER_TEMP/prepare/sync.patch"; fi
           git status --short | head -20
 
@@ -189,11 +199,10 @@ jobs:
           echo "::error::$APP was not built"
           exit 1
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: apk-${{ matrix.app }}
-          path: build/
-          retention-days: 1
+      - name: Hand the APK to the release job
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$TMP_RELEASE" build/* --clobber
 
   # Releases only hold all the apps: a release without one breaks updating it in Obtainium.
   # So this runs only when every app was built.
@@ -209,10 +218,14 @@ jobs:
           ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
 
-      - uses: actions/download-artifact@v8
-        with:
-          name: prepare
-          path: ${{ runner.temp }}/prepare
+      - name: Take the files of the build jobs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$TMP_RELEASE" --dir build
+          mkdir -p "$RUNNER_TEMP/prepare"
+          if [ -f build/sync.patch ]; then mv build/sync.patch "$RUNNER_TEMP/prepare/"; fi
+          ls build
 
       - name: Commit j-hc upstream
         if: ${{ inputs.sync }}
@@ -224,12 +237,6 @@ jobs:
           git commit -m "Take upstream changes of j-hc/revanced-magisk-module"
           git pull --rebase origin main
           git push origin HEAD:main
-
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: apk-*
-          path: build
-          merge-multiple: true
 
       # The versions Google Play served are kept, so older ones can be downloaded from it later.
       - name: Keep the Google Play versions
@@ -288,20 +295,26 @@ jobs:
           # Keep the last 3 releases (only the new one with clean). The new one is made first, so
           # Obtainium always finds a release.
           keep=3; [ "$CLEAN" = true ] && keep=1
-          gh release list --limit 100 --json tagName --jq ".[$keep:][].tagName" | while read -r old; do
+          gh release list --limit 100 --exclude-drafts --json tagName --jq ".[$keep:][].tagName" | while read -r old; do
             gh release delete "$old" --yes --cleanup-tag
           done
 
-  # The artifacts only carry the APKs from the build jobs to the release job: deleted when the run
-  # ends, whatever happened, as a private repository has little artifact storage (about 500 MB; it
-  # was full after a few days of builds, and no build could start).
+  # The draft release of the run (the files between the jobs) is deleted when the run ends, whatever
+  # happened; so are artifacts, if any (none are made now: the artifact storage of a private
+  # repository, about 500 MB, was full and no build could start).
   cleanup:
     needs: [prepare, build, release]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     permissions:
       actions: write
+      contents: write
     steps:
+      - name: Delete the draft release of this run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release delete "$TMP_RELEASE" --yes --repo "${{ github.repository }}" || true
+
       - name: Delete the artifacts of this run
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
