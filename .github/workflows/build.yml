@@ -72,7 +72,7 @@ jobs:
         with:
           name: prepare
           path: sync.patch
-          retention-days: 3
+          retention-days: 1
 
   # One runner per app, all at the same time. An app that fails is tried again, and goes down to lower
   # versions (xessex/fallback.sh), without building the others again.
@@ -193,7 +193,7 @@ jobs:
         with:
           name: apk-${{ matrix.app }}
           path: build/
-          retention-days: 3
+          retention-days: 1
 
   # Releases only hold all the apps: a release without one breaks updating it in Obtainium.
   # So this runs only when every app was built.
@@ -290,4 +290,23 @@ jobs:
           keep=3; [ "$CLEAN" = true ] && keep=1
           gh release list --limit 100 --json tagName --jq ".[$keep:][].tagName" | while read -r old; do
             gh release delete "$old" --yes --cleanup-tag
+          done
+
+  # The artifacts only carry the APKs from the build jobs to the release job: deleted when the run
+  # ends, whatever happened, as a private repository has little artifact storage (about 500 MB; it
+  # was full after a few days of builds, and no build could start).
+  cleanup:
+    needs: [prepare, build, release]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the artifacts of this run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?per_page=100" \
+            --jq '.artifacts[].id' | while read -r id; do
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" && echo "Deleted artifact $id"
           done
