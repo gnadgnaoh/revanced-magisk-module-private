@@ -5,3 +5,4 @@ com.google.android.apps.photos 52841733 8.4.0.1038368332
 com.google.android.apps.youtube.music 94953240 9.49.53
 com.google.android.apps.youtube.music 95051240 9.50.51
 com.google.android.youtube 1561322576 21.50.522
+com.google.android.youtube 1561325216 21.51.370
