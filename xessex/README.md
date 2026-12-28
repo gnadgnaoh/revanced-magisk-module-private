@@ -110,8 +110,9 @@ versions with it. To get the AAS token:
 | `Music-Xessex` | `app.morphe.android.apps.youtube.music` | `music-xessex-morphe-v<ver>-arm64-v8a.apk` |
 | `GooglePhotos` | `app.morphe.android.apps.photos` | `googlephotos-morphe-v<ver>-arm64-v8a.apk` |
 
-All three need Morphe MicroG (`MorpheApp/MicroG-RE`, package `app.revanced.android.gms`);
-YouTube and Music also use PotHelper (`MorpheApp/PotHelper`) for PoToken. Google Play delivers
+All three need Morphe MicroG 8.0 or newer (`MorpheApp/MicroG-RE`, package `app.morphe.android.gms`);
+MicroG 7 (`app.revanced.android.gms`) does not work with patches from 2026-12-28 on.
+Music also needs PotHelper (`MorpheApp/PotHelper`) for PoToken; YouTube gets it from MicroG 8. Google Play delivers
 the language splits `config.en` and `config.vi`, so the apps have English and Vietnamese.
 Google Photos uses only `GmsCore support` and `Spoof features` (no settings screen).
 
@@ -133,5 +134,8 @@ Nothing needs manual work while these hold; check these first:
   (`googlephotos/misc/login`) relies on obfuscated method names; check them on the new version.
 - Crashes about missing resources or native libraries: the split merge (`merge_splits`, the split
   entries in `ggplay_dl.py` must end in `.apk`).
-- Actions minutes: the hourly check costs about 1 minute per run; change the cron of `check.yml` and of the Worker
-  for fewer runs.
+- "The job was not started because recent account payments have failed or your spending limit needs to be
+  increased" on every run: the free Actions minutes of the month are used up (24 December 2026). Builds
+  start again by themselves when the month of the account restarts, or after raising the spending limit
+  (GitHub Settings → Billing). The hourly check alone costs about 720 minutes a month; every 3 hours
+  (`23 */3 * * *`, in the Worker's cron triggers and in `JOBS`; it must keep the 09:23 run) costs about 240.
